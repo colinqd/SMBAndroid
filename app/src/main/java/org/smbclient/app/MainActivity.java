@@ -1550,7 +1550,21 @@ public class MainActivity extends AppCompatActivity {
         
         new Thread(() -> {
             try {
-                java.io.File tempFile = new java.io.File(getCacheDir(), "download_temp_" + filename);
+                String safeFilename = filename.replaceAll("[^a-zA-Z0-9._-]", "_");
+                java.io.File tempFile = new java.io.File(getCacheDir(), "download_temp_" + System.currentTimeMillis() + "_" + safeFilename);
+                
+                if (tempFile.exists()) {
+                    tempFile.delete();
+                }
+                
+                if (info.transferredBytes > 0) {
+                    java.io.File existingFile = new java.io.File(getCacheDir(), "download_resume_" + safeFilename);
+                    if (existingFile.exists() && existingFile.length() >= info.transferredBytes) {
+                        tempFile = existingFile;
+                    } else {
+                        info.transferredBytes = 0;
+                    }
+                }
                 
                 String resultJson = fileBrowser.callAttr("download_file_resume", 
                     filename, 

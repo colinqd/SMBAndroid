@@ -295,27 +295,49 @@ class SMBConnectionManager:
 
     def download_file_resume(self, share: str, remote_path: str, local_path: str, start_offset: int = 0) -> str:
         import json
+        import os
         try:
             if not self.conn:
-                return json.dumps({"success": False, "message": "未连接到服务器"})
+                return json.dumps({"success": False, "message": "未连接到服务器", "transferred_bytes": 0})
             
             smb_path = self._normalize_file_path(remote_path)
             print(f"断点续传下载: share={share}, remote={smb_path}, local={local_path}, offset={start_offset}")
             
-            import os
-            os.makedirs(os.path.dirname(local_path), exist_ok=True)
+            local_dir = os.path.dirname(local_path)
+            if local_dir:
+                os.makedirs(local_dir, exist_ok=True)
             
-            file_info = self.conn.getAttributes(share, smb_path)
-            total_size = file_info.file_size
+            try:
+                file_info = self.conn.getAttributes(share, smb_path)
+                total_size = file_info.file_size
+            except Exception as e:
+                print(f"获取文件信息失败: {str(e)}")
+                return json.dumps({"success": False, "message": f"获取文件信息失败: {str(e)}", "transferred_bytes": 0})
             
-            mode = 'ab' if start_offset > 0 else 'wb'
-            with open(local_path, mode) as local_file:
-                if start_offset > 0:
-                    local_file.seek(start_offset)
+            if start_offset > 0:
+                if not os.path.exists(local_path):
+                    start_offset = 0
+                elif os.path.getsize(local_path) < start_offset:
+                    start_offset = 0
+            
+            try:
+                with open(local_path, 'ab' if start_offset > 0 else 'wb') as local_file:
+                    self.conn.retrieveFileFromOffset(share, smb_path, local_file, start_offset)
+            except Exception as e:
+                error_msg = str(e)
+                print(f"下载过程中出错: {error_msg}")
                 
-                self.conn.retrieveFileFromOffset(share, smb_path, local_file, start_offset)
+                if os.path.exists(local_path):
+                    current_size = os.path.getsize(local_path)
+                    return json.dumps({
+                        "success": False,
+                        "message": f"下载中断: {error_msg}",
+                        "total_bytes": total_size,
+                        "transferred_bytes": current_size
+                    })
+                return json.dumps({"success": False, "message": f"下载失败: {error_msg}", "transferred_bytes": 0})
             
-            final_size = os.path.getsize(local_path)
+            final_size = os.path.getsize(local_path) if os.path.exists(local_path) else 0
             print(f"下载完成: {final_size}/{total_size} bytes")
             
             return json.dumps({
@@ -326,11 +348,9 @@ class SMBConnectionManager:
             })
         except Exception as e:
             print(f"断点续传失败: {str(e)}")
-            return json.dumps({
-                "success": False,
-                "message": f"下载失败: {str(e)}",
-                "transferred_bytes": start_offset
-            })
+            import traceback
+            traceback.print_exc()
+            return json.dumps({"success": False, "message": f"下载失败: {str(e)}", "transferred_bytes": start_offset})
 
     def upload_file(self, share: str, local_path: str, remote_path: str) -> str:
         import json
