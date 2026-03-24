@@ -58,10 +58,14 @@ public class MainActivity extends AppCompatActivity {
     private static final int SWIPE_THRESHOLD = 100;
     private static final int SWIPE_VELOCITY_THRESHOLD = 100;
     private static final int REQUEST_CODE_UPLOAD_FILE = 200;
+    private static final int REQUEST_CODE_SELECT_DOWNLOAD_DIR = 201;
     
     private Python py;
     private PyObject connectionManager;
     private PyObject fileBrowser;
+    
+    private String pendingDownloadFilename = null;
+    private String pendingDownloadTransferKey = null;
     
     private LinearLayout mainLayout;
     private TextView tvStatus;
@@ -853,6 +857,18 @@ public class MainActivity extends AppCompatActivity {
             if (uri != null) {
                 uploadFile(uri);
             }
+        } else if (requestCode == REQUEST_CODE_SELECT_DOWNLOAD_DIR && resultCode == RESULT_OK && data != null) {
+            Uri treeUri = data.getData();
+            if (treeUri != null && pendingDownloadFilename != null) {
+                getContentResolver().takePersistableUriPermission(
+                    treeUri, 
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                );
+                
+                startDownloadToUri(pendingDownloadFilename, pendingDownloadTransferKey, treeUri);
+            }
+            pendingDownloadFilename = null;
+            pendingDownloadTransferKey = null;
         }
     }
     
@@ -1011,40 +1027,46 @@ public class MainActivity extends AppCompatActivity {
         new AlertDialog.Builder(this)
             .setTitle("选择保存位置")
             .setItems(options, (dialog, which) -> {
-                String localPath;
                 if (which == 0) {
+                    String localPath;
                     java.io.File downloadDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
                     if (downloadDir != null) {
                         localPath = downloadDir.getAbsolutePath() + "/" + filename;
                     } else {
                         localPath = getFilesDir().getAbsolutePath() + "/" + filename;
                     }
+                    
+                    TransferInfo info = new TransferInfo();
+                    info.remotePath = currentPath.equals("/") ? "/" + filename : currentPath + "/" + filename;
+                    info.localPath = localPath;
+                    info.transferredBytes = 0;
+                    info.totalBytes = 0;
+                    info.isDownload = true;
+                    
+                    transferRecords.put(transferKey, info);
+                    saveTransferRecords();
+                    
+                    performDownload(filename, transferKey, info);
                 } else {
-                    localPath = getFilesDir().getAbsolutePath() + "/downloads/" + filename;
-                    java.io.File dir = new java.io.File(getFilesDir().getAbsolutePath() + "/downloads");
-                    if (!dir.exists()) {
-                        dir.mkdirs();
-                    }
+                    pendingDownloadFilename = filename;
+                    pendingDownloadTransferKey = transferKey;
+                    
+                    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    startActivityForResult(intent, REQUEST_CODE_SELECT_DOWNLOAD_DIR);
                 }
-                
-                TransferInfo info = new TransferInfo();
-                info.remotePath = currentPath.equals("/") ? "/" + filename : currentPath + "/" + filename;
-                info.localPath = localPath;
-                info.transferredBytes = 0;
-                info.totalBytes = 0;
-                info.isDownload = true;
-                
-                transferRecords.put(transferKey, info);
-                saveTransferRecords();
-                
-                performDownload(filename, transferKey, info);
             })
             .setNegativeButton("取消", null)
             .show();
     }
     
     private void resumeDownload(String filename, String transferKey, TransferInfo info) {
-        performDownload(filename, transferKey, info);
+        if (info.useSaf && info.treeUriString != null) {
+            Uri treeUri = Uri.parse(info.treeUriString);
+            performDownloadToUri(filename, transferKey, info, treeUri);
+        } else {
+            performDownload(filename, transferKey, info);
+        }
     }
     
     private void performDownload(String filename, String transferKey, TransferInfo info) {
@@ -1493,8 +1515,134 @@ public class MainActivity extends AppCompatActivity {
     private static class TransferInfo implements java.io.Serializable {
         String remotePath;
         String localPath;
+        String treeUriString;
         long transferredBytes;
         long totalBytes;
         boolean isDownload;
+        boolean useSaf;
+    }
+    
+    private void startDownloadToUri(String filename, String transferKey, Uri treeUri) {
+        TransferInfo info = new TransferInfo();
+        info.remotePath = currentPath.equals("/") ? "/" + filename : currentPath + "/" + filename;
+        info.localPath = filename;
+        info.treeUriString = treeUri.toString();
+        info.transferredBytes = 0;
+        info.totalBytes = 0;
+        info.isDownload = true;
+        info.useSaf = true;
+        
+        transferRecords.put(transferKey, info);
+        saveTransferRecords();
+        
+        performDownloadToUri(filename, transferKey, info, treeUri);
+    }
+    
+    private void performDownloadToUri(String filename, String transferKey, TransferInfo info, Uri treeUri) {
+        showTransferUI(true, "下载: " + filename);
+        isTransferring = true;
+        cancelTransfer = false;
+        
+        new Thread(() -> {
+            try {
+                java.io.File tempFile = new java.io.File(getCacheDir(), "download_temp_" + filename);
+                
+                String resultJson = fileBrowser.callAttr("download_file_resume", 
+                    filename, 
+                    tempFile.getAbsolutePath(), 
+                    info.transferredBytes).toString();
+                
+                JSONObject result = new JSONObject(resultJson);
+                boolean success = result.getBoolean("success");
+                String message = result.getString("message");
+                long totalBytes = result.optLong("total_bytes", 0);
+                long transferredBytes = result.optLong("transferred_bytes", 0);
+                
+                if (success) {
+                    Uri documentUri = createDocumentUri(treeUri, filename);
+                    if (documentUri != null) {
+                        copyTempFileToUri(tempFile, documentUri);
+                    }
+                    tempFile.delete();
+                    transferRecords.remove(transferKey);
+                    saveTransferRecords();
+                    
+                    mainHandler.post(() -> {
+                        hideTransferUI();
+                        Toast.makeText(this, "下载完成: " + filename, Toast.LENGTH_SHORT).show();
+                    });
+                } else if (cancelTransfer) {
+                    info.transferredBytes = transferredBytes;
+                    info.totalBytes = totalBytes;
+                    transferRecords.put(transferKey, info);
+                    saveTransferRecords();
+                    
+                    mainHandler.post(() -> {
+                        hideTransferUI();
+                        Toast.makeText(this, "下载已暂停，可稍后继续", Toast.LENGTH_SHORT).show();
+                    });
+                } else {
+                    tempFile.delete();
+                    mainHandler.post(() -> {
+                        hideTransferUI();
+                        showError(message);
+                    });
+                }
+                
+            } catch (Exception e) {
+                mainHandler.post(() -> {
+                    hideTransferUI();
+                    showError("下载失败: " + e.getMessage());
+                });
+            }
+            
+            isTransferring = false;
+        }).start();
+    }
+    
+    private Uri createDocumentUri(Uri treeUri, String filename) {
+        try {
+            android.provider.DocumentsContract.Document document = null;
+            String treeDocumentId = android.provider.DocumentsContract.getTreeDocumentId(treeUri);
+            Uri documentsTreeUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocumentId);
+            
+            String mimeType = getMimeType(filename);
+            String displayName = filename;
+            
+            Uri documentUri = android.provider.DocumentsContract.createDocument(
+                getContentResolver(),
+                documentsTreeUri,
+                mimeType,
+                displayName
+            );
+            
+            return documentUri;
+        } catch (Exception e) {
+            e.printStackTrace();
+            return null;
+        }
+    }
+    
+    private void copyTempFileToUri(java.io.File tempFile, Uri documentUri) {
+        try {
+            java.io.FileInputStream fis = new java.io.FileInputStream(tempFile);
+            java.io.OutputStream os = getContentResolver().openOutputStream(documentUri);
+            
+            if (os == null) {
+                fis.close();
+                return;
+            }
+            
+            byte[] buffer = new byte[8192];
+            int bytesRead;
+            while ((bytesRead = fis.read(buffer)) != -1) {
+                os.write(buffer, 0, bytesRead);
+            }
+            
+            fis.close();
+            os.close();
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 }
