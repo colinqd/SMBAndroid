@@ -51,7 +51,34 @@ class NetworkDiagnostics:
     def get_local_network_info() -> Dict:
         try:
             hostname = socket.gethostname()
-            local_ip = socket.gethostbyname(hostname)
+            
+            local_ip = None
+            try:
+                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                s.connect(("8.8.8.8", 80))
+                local_ip = s.getsockname()[0]
+                s.close()
+            except Exception:
+                pass
+            
+            if not local_ip or local_ip == "127.0.0.1":
+                try:
+                    local_ip = socket.gethostbyname(hostname)
+                except Exception:
+                    pass
+            
+            if not local_ip or local_ip == "127.0.0.1":
+                try:
+                    for interface in socket.getaddrinfo(hostname, None):
+                        addr = interface[4][0]
+                        if addr and not addr.startswith("127.") and ":" not in addr:
+                            local_ip = addr
+                            break
+                except Exception:
+                    pass
+            
+            if not local_ip:
+                local_ip = "127.0.0.1"
             
             parts = local_ip.split('.')
             if len(parts) == 4:
