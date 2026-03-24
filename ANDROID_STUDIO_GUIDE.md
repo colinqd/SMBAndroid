@@ -1,6 +1,8 @@
-# Android Studio编译指南
+# SMB 文件管理器 - Android
 
-## 项目概述
+## 版本 2.0
+
+### 项目概述
 
 本项目是一个 Android 原生 SMB 文件管理器，使用 **Chaquopy** 框架在 Android 中运行 Python 代码实现 SMB 协议功能。
 
@@ -10,6 +12,32 @@
 - **Chaquopy** - Python for Android框架
 - **Android 原生 UI** - Java 实现
 - **pysmb** - SMB协议支持
+
+---
+
+## 版本更新
+
+### v2.0 新特性
+
+#### 安全增强
+- **用户信息加密** - 使用 Android Keystore + AES-256-GCM 加密存储密码
+- 密钥由系统安全管理，应用卸载后自动销毁
+- 向后兼容旧版本数据
+
+#### 下载功能增强
+- **断点续传下载** - 支持大文件分次下载
+- **自定义下载目录** - 使用 SAF (Storage Access Framework) 选择任意目录
+- **下载进度管理** - 支持暂停、继续、删除下载记录
+
+#### 用户体验优化
+- 文件操作对话框添加取消按钮
+- 断点续传对话框支持删除记录
+- 改进错误提示信息
+
+#### Bug 修复
+- 修复下载 Broken Pipe 错误
+- 修复 SAF 下载无法保存到指定目录问题
+- 修复临时文件冲突问题
 
 ---
 
@@ -78,26 +106,6 @@ android {
 
 ---
 
-## Python依赖配置
-
-在 `app/build.gradle` 中添加Python依赖：
-
-```gradle
-android {
-    defaultConfig {
-        python {
-            pip {
-                install "pysmb==1.2.9.1"
-            }
-        }
-    }
-}
-```
-
-注意：Chaquopy会自动处理这些依赖，无需手动pip install。
-
----
-
 ## 项目结构
 
 ```
@@ -108,12 +116,13 @@ SmbAndroid/
 │   │   ├── main/
 │   │   │   ├── java/org/smbclient/app/
 │   │   │   │   ├── MainActivity.java    # Java主Activity
-│   │   │   │   └── FileListAdapter.java # 文件列表适配器
+│   │   │   │   ├── FileListAdapter.java # 文件列表适配器
+│   │   │   │   └── CryptoHelper.java    # 加密工具类
 │   │   │   ├── python/
 │   │   │   │   ├── __init__.py
 │   │   │   │   ├── connection.py        # SMB连接管理
 │   │   │   │   ├── file_browser.py      # 文件浏览器
-│   │   │   │   └── settings.py          # 设置管理
+│   │   │   │   └── settings.py          # 设置管理(含加密)
 │   │   │   ├── res/                     # Android资源
 │   │   │   │   ├── values/
 │   │   │   │   │   ├── strings.xml
@@ -136,11 +145,13 @@ SmbAndroid/
 - 支持SMBv2/SMBv3协议
 - 保存/加载/删除连接配置
 - 自动列出可用共享
+- **密码加密存储** (v2.0)
 
 ### 文件操作
 - 浏览目录和文件
 - 上传/下载文件
-- 断点续传下载
+- **断点续传下载** (v2.0)
+- **自定义下载目录** (v2.0)
 - 创建/重命名/删除目录和文件
 - 复制/剪切/粘贴文件
 
@@ -223,3 +234,4 @@ adb logcat
 - [Chaquopy官方文档](https://chaquo.com/chaquopy/doc/latest/)
 - [pysmb文档](https://pysmb.readthedocs.io/)
 - [Android开发者文档](https://developer.android.com/docs)
+- [Android Keystore](https://developer.android.com/training/articles/keystore)
