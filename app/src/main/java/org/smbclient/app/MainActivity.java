@@ -109,6 +109,8 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         
+        CryptoHelper.init();
+        
         if (!Python.isStarted()) {
             Python.start(new AndroidPlatform(this));
         }
