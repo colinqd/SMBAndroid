@@ -1,6 +1,6 @@
 import socket
 import threading
-from typing import Optional, List, Callable
+from typing import Optional, List, Callable, Tuple
 from smb.SMBConnection import SMBConnection
 from smb.base import NotConnectedError
 
@@ -18,6 +18,20 @@ class SMBConnectionManager:
         self.available_shares: List[str] = []
         self.is_connected: bool = False
         self._lock = threading.Lock()
+        self._last_diagnostics: dict = {}
+
+    def run_network_diagnostics(self, server_ip: str, port: int = 445) -> str:
+        from network_diagnostics import NetworkDiagnostics
+        return NetworkDiagnostics.full_diagnostics(server_ip, port)
+    
+    def get_last_diagnostics(self) -> str:
+        import json
+        return json.dumps(self._last_diagnostics, ensure_ascii=False)
+    
+    def check_cross_subnet(self, target_ip: str) -> str:
+        from network_diagnostics import NetworkDiagnostics
+        result = NetworkDiagnostics.check_cross_subnet(target_ip)
+        return json.dumps(result, ensure_ascii=False)
 
     def connect(
         self,
@@ -26,13 +40,43 @@ class SMBConnectionManager:
         username: str,
         password: str,
         share_name: str,
-        smb_version: str = "SMBv2"
+        smb_version: str = "SMBv2",
+        enable_diagnostics: bool = True
     ) -> str:
         import json
         with self._lock:
             try:
                 self.current_server_ip = server_ip
                 port_num = int(port) if port and port.isdigit() else 445
+
+                if enable_diagnostics:
+                    from network_diagnostics import NetworkDiagnostics
+                    
+                    subnet_result = NetworkDiagnostics.check_cross_subnet(server_ip)
+                    self._last_diagnostics["subnet"] = subnet_result
+                    
+                    port_result = NetworkDiagnostics.check_port(server_ip, port_num, timeout=5)
+                    self._last_diagnostics["port"] = port_result
+                    
+                    if not port_result.get("open", False):
+                        if subnet_result.get("cross_subnet", False):
+                            return json.dumps([False, 
+                                f"跨网段连接失败\n"
+                                f"本地网段: {subnet_result.get('local_subnet', '未知')}\n"
+                                f"目标网段: {subnet_result.get('target_subnet', '未知')}\n\n"
+                                f"请检查:\n"
+                                f"1. 路由器是否配置跨网段路由\n"
+                                f"2. 防火墙是否开放端口 {port_num}\n"
+                                f"3. 目标服务器是否在线"
+                            ])
+                        else:
+                            return json.dumps([False, 
+                                f"端口 {port_num} 不可达\n\n"
+                                f"请检查:\n"
+                                f"1. SMB服务是否启动\n"
+                                f"2. 防火墙是否开放端口 {port_num}\n"
+                                f"3. 目标服务器是否在线"
+                            ])
 
                 use_ntlm_v2 = smb_version in ("SMBv2", "SMBv3", "自动协商")
 

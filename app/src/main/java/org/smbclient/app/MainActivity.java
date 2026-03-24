@@ -273,6 +273,10 @@ public class MainActivity extends AppCompatActivity {
         btnConnect.setOnClickListener(v -> connect());
         btnLayout.addView(btnConnect);
         
+        Button btnDiagnose = createButton("诊断");
+        btnDiagnose.setOnClickListener(v -> runNetworkDiagnostics());
+        btnLayout.addView(btnDiagnose);
+        
         Button btnSaveConn = createButton("保存");
         btnSaveConn.setOnClickListener(v -> saveConnection());
         btnLayout.addView(btnSaveConn);
@@ -466,6 +470,113 @@ public class MainActivity extends AppCompatActivity {
         btn.setAllCaps(false);
         btn.setTextSize(13);
         return btn;
+    }
+    
+    private void runNetworkDiagnostics() {
+        final String serverIp = etServerIp.getText().toString().trim();
+        final String portStr = etPort.getText().toString().trim();
+        
+        if (serverIp.isEmpty()) {
+            showError("请输入服务器IP地址");
+            return;
+        }
+        
+        final int port = parsePort(portStr, 445);
+        
+        showProgress(true);
+        tvStatus.setText("正在运行网络诊断...");
+        
+        new Thread(() -> {
+            try {
+                String diagnosticsJson = connectionManager.callAttr("run_network_diagnostics", 
+                    serverIp, port).toString();
+                
+                mainHandler.post(() -> {
+                    showProgress(false);
+                    showDiagnosticsResult(diagnosticsJson);
+                });
+            } catch (Exception e) {
+                mainHandler.post(() -> {
+                    showProgress(false);
+                    showError("诊断失败: " + e.getMessage());
+                });
+            }
+        }).start();
+    }
+    
+    private int parsePort(String portStr, int defaultPort) {
+        if (portStr == null || portStr.isEmpty()) {
+            return defaultPort;
+        }
+        try {
+            return Integer.parseInt(portStr);
+        } catch (NumberFormatException e) {
+            return defaultPort;
+        }
+    }
+    
+    private void showDiagnosticsResult(String diagnosticsJson) {
+        try {
+            JSONObject result = new JSONObject(diagnosticsJson);
+            StringBuilder message = new StringBuilder();
+            
+            JSONObject localInfo = result.optJSONObject("local_info");
+            if (localInfo != null) {
+                message.append("=== 本地网络信息 ===\n");
+                message.append("主机名: ").append(localInfo.optString("hostname", "未知")).append("\n");
+                message.append("本地IP: ").append(localInfo.optString("local_ip", "未知")).append("\n");
+                message.append("本地网段: ").append(localInfo.optString("subnet", "未知")).append("\n\n");
+            }
+            
+            JSONObject subnetCheck = result.optJSONObject("subnet_check");
+            if (subnetCheck != null) {
+                message.append("=== 网段检测 ===\n");
+                message.append(subnetCheck.optString("message", "")).append("\n");
+                if (subnetCheck.optBoolean("cross_subnet", false)) {
+                    message.append("本地网段: ").append(subnetCheck.optString("local_subnet", "")).append("\n");
+                    message.append("目标网段: ").append(subnetCheck.optString("target_subnet", "")).append("\n\n");
+                } else {
+                    message.append("\n");
+                }
+            }
+            
+            JSONObject hostReachable = result.optJSONObject("host_reachable");
+            if (hostReachable != null) {
+                message.append("=== 主机可达性 ===\n");
+                message.append(hostReachable.optString("message", "")).append("\n\n");
+            }
+            
+            JSONObject portCheck = result.optJSONObject("port_check");
+            if (portCheck != null) {
+                message.append("=== 端口检测 ===\n");
+                message.append(portCheck.optString("message", "")).append("\n\n");
+            }
+            
+            JSONArray recommendations = result.optJSONArray("recommendations");
+            if (recommendations != null && recommendations.length() > 0) {
+                message.append("=== 诊断建议 ===\n");
+                for (int i = 0; i < recommendations.length(); i++) {
+                    message.append(recommendations.getString(i)).append("\n");
+                }
+            }
+            
+            new AlertDialog.Builder(this)
+                .setTitle("网络诊断结果")
+                .setMessage(message.toString())
+                .setPositiveButton("确定", null)
+                .setNeutralButton("复制", (d, w) -> {
+                    android.content.ClipboardManager clipboard = 
+                        (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    android.content.ClipData clip = android.content.ClipData.newPlainText(
+                        "诊断结果", message.toString());
+                    clipboard.setPrimaryClip(clip);
+                    Toast.makeText(this, "已复制到剪贴板", Toast.LENGTH_SHORT).show();
+                })
+                .show();
+                
+        } catch (Exception e) {
+            showError("解析诊断结果失败: " + e.getMessage());
+        }
     }
     
     private void connect() {
