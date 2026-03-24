@@ -838,6 +838,7 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         });
+        builder.setNegativeButton("取消", null);
         builder.show();
     }
     
@@ -1011,7 +1012,11 @@ public class MainActivity extends AppCompatActivity {
                     .setMessage("发现未完成的下载记录，已下载 " + formatSize(info.transferredBytes) + "。\n是否继续下载？")
                     .setPositiveButton("继续", (d, w) -> resumeDownload(filename, transferKey, info))
                     .setNegativeButton("重新下载", (d, w) -> selectDownloadLocation(filename, transferKey))
-                    .setNeutralButton("取消", null)
+                    .setNeutralButton("删除记录", (d, w) -> {
+                        transferRecords.remove(transferKey);
+                        saveTransferRecords();
+                        Toast.makeText(this, "下载记录已删除", Toast.LENGTH_SHORT).show();
+                    })
                     .show();
             } else {
                 selectDownloadLocation(filename, transferKey);
@@ -1559,18 +1564,32 @@ public class MainActivity extends AppCompatActivity {
                 long transferredBytes = result.optLong("transferred_bytes", 0);
                 
                 if (success) {
-                    Uri documentUri = createDocumentUri(treeUri, filename);
+                    Uri documentUri = getOrCreateDocumentUri(treeUri, filename);
                     if (documentUri != null) {
-                        copyTempFileToUri(tempFile, documentUri);
+                        boolean copySuccess = copyTempFileToUri(tempFile, documentUri);
+                        if (copySuccess) {
+                            tempFile.delete();
+                            transferRecords.remove(transferKey);
+                            saveTransferRecords();
+                            
+                            mainHandler.post(() -> {
+                                hideTransferUI();
+                                Toast.makeText(this, "下载完成: " + filename, Toast.LENGTH_SHORT).show();
+                            });
+                        } else {
+                            tempFile.delete();
+                            mainHandler.post(() -> {
+                                hideTransferUI();
+                                showError("保存文件到指定目录失败");
+                            });
+                        }
+                    } else {
+                        tempFile.delete();
+                        mainHandler.post(() -> {
+                            hideTransferUI();
+                            showError("无法在目标目录创建文件");
+                        });
                     }
-                    tempFile.delete();
-                    transferRecords.remove(transferKey);
-                    saveTransferRecords();
-                    
-                    mainHandler.post(() -> {
-                        hideTransferUI();
-                        Toast.makeText(this, "下载完成: " + filename, Toast.LENGTH_SHORT).show();
-                    });
                 } else if (cancelTransfer) {
                     info.transferredBytes = transferredBytes;
                     info.totalBytes = totalBytes;
@@ -1602,18 +1621,16 @@ public class MainActivity extends AppCompatActivity {
     
     private Uri createDocumentUri(Uri treeUri, String filename) {
         try {
-            android.provider.DocumentsContract.Document document = null;
             String treeDocumentId = android.provider.DocumentsContract.getTreeDocumentId(treeUri);
             Uri documentsTreeUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocumentId);
             
             String mimeType = getMimeType(filename);
-            String displayName = filename;
             
             Uri documentUri = android.provider.DocumentsContract.createDocument(
                 getContentResolver(),
                 documentsTreeUri,
                 mimeType,
-                displayName
+                filename
             );
             
             return documentUri;
@@ -1623,14 +1640,51 @@ public class MainActivity extends AppCompatActivity {
         }
     }
     
-    private void copyTempFileToUri(java.io.File tempFile, Uri documentUri) {
+    private Uri getOrCreateDocumentUri(Uri treeUri, String filename) {
+        try {
+            String treeDocumentId = android.provider.DocumentsContract.getTreeDocumentId(treeUri);
+            Uri documentsTreeUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocumentId);
+            
+            Uri childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocumentId);
+            android.database.Cursor cursor = getContentResolver().query(
+                childrenUri,
+                new String[]{android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID, android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                null, null, null
+            );
+            
+            if (cursor != null) {
+                while (cursor.moveToNext()) {
+                    String docId = cursor.getString(0);
+                    String docName = cursor.getString(1);
+                    if (filename.equals(docName)) {
+                        cursor.close();
+                        return android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
+                    }
+                }
+                cursor.close();
+            }
+            
+            String mimeType = getMimeType(filename);
+            return android.provider.DocumentsContract.createDocument(
+                getContentResolver(),
+                documentsTreeUri,
+                mimeType,
+                filename
+            );
+        } catch (Exception e) {
+            e.printStackTrace();
+            return null;
+        }
+    }
+    
+    private boolean copyTempFileToUri(java.io.File tempFile, Uri documentUri) {
         try {
             java.io.FileInputStream fis = new java.io.FileInputStream(tempFile);
             java.io.OutputStream os = getContentResolver().openOutputStream(documentUri);
             
             if (os == null) {
                 fis.close();
-                return;
+                return false;
             }
             
             byte[] buffer = new byte[8192];
@@ -1641,8 +1695,10 @@ public class MainActivity extends AppCompatActivity {
             
             fis.close();
             os.close();
+            return true;
         } catch (Exception e) {
             e.printStackTrace();
+            return false;
         }
     }
 }
