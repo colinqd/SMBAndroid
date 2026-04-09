@@ -230,106 +230,122 @@ public class MainActivity extends AppCompatActivity {
     private void setupUI() {
         mainLayout = new LinearLayout(this);
         mainLayout.setOrientation(LinearLayout.VERTICAL);
-        mainLayout.setBackgroundColor(Color.parseColor("#FFFFFF"));
-        mainLayout.setPadding(12, 12, 12, 12);
+        mainLayout.setBackgroundColor(ContextCompat.getColor(this, R.color.background));
+        mainLayout.setPadding(dpToPx(12), dpToPx(12), dpToPx(12), dpToPx(12));
         
         tvStatus = new TextView(this);
         tvStatus.setText("未连接");
         tvStatus.setTextSize(14);
-        tvStatus.setTextColor(Color.parseColor("#666666"));
-        tvStatus.setPadding(0, 0, 0, 12);
+        tvStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+        tvStatus.setPadding(0, 0, 0, dpToPx(12));
         mainLayout.addView(tvStatus);
         
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setVisibility(View.GONE);
         mainLayout.addView(progressBar);
         
-        layoutConnect = new LinearLayout(this);
-        layoutConnect.setOrientation(LinearLayout.VERTICAL);
+        layoutConnect = createCardLayout();
         
-        etServerIp = createEditText("服务器IP");
+        TextView tvConnectTitle = createTitleText("连接服务器");
+        layoutConnect.addView(tvConnectTitle);
+        
+        TextView tvServerIpLabel = createLabelText("服务器IP");
+        layoutConnect.addView(tvServerIpLabel);
+        etServerIp = createEditText("例如: 192.168.1.100");
         layoutConnect.addView(etServerIp);
         
-        etPort = createEditText("端口 (默认445)");
+        TextView tvPortLabel = createLabelText("端口");
+        layoutConnect.addView(tvPortLabel);
+        etPort = createEditText("默认445");
         etPort.setText("445");
         layoutConnect.addView(etPort);
         
-        etUsername = createEditText("用户名");
+        TextView tvUsernameLabel = createLabelText("用户名");
+        layoutConnect.addView(tvUsernameLabel);
+        etUsername = createEditText("输入用户名");
         layoutConnect.addView(etUsername);
         
-        etPassword = createEditText("密码");
+        TextView tvPasswordLabel = createLabelText("密码");
+        layoutConnect.addView(tvPasswordLabel);
+        etPassword = createEditText("输入密码");
         etPassword.setInputType(android.text.InputType.TYPE_CLASS_TEXT | 
             android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         layoutConnect.addView(etPassword);
         
-        etShareName = createEditText("共享名称 (可选)");
+        TextView tvShareLabel = createLabelText("共享名称 (可选)");
+        layoutConnect.addView(tvShareLabel);
+        etShareName = createEditText("留空则自动列出");
         layoutConnect.addView(etShareName);
         
         LinearLayout btnLayout = new LinearLayout(this);
         btnLayout.setOrientation(LinearLayout.HORIZONTAL);
-        btnLayout.setPadding(0, 12, 0, 0);
+        btnLayout.setPadding(0, dpToPx(12), 0, 0);
         
-        Button btnConnect = createButton("连接");
+        Button btnConnect = createPrimaryButton("连接");
         btnConnect.setOnClickListener(v -> connect());
-        btnLayout.addView(btnConnect);
+        btnLayout.addView(btnConnect, createButtonParams(1));
         
         Button btnDiagnose = createButton("诊断");
         btnDiagnose.setOnClickListener(v -> runNetworkDiagnostics());
-        btnLayout.addView(btnDiagnose);
+        btnLayout.addView(btnDiagnose, createButtonParams(1));
         
         Button btnSaveConn = createButton("保存");
         btnSaveConn.setOnClickListener(v -> saveConnection());
-        btnLayout.addView(btnSaveConn);
+        btnLayout.addView(btnSaveConn, createButtonParams(1));
+        
+        layoutConnect.addView(btnLayout);
+        
+        LinearLayout btnLayout2 = new LinearLayout(this);
+        btnLayout2.setOrientation(LinearLayout.HORIZONTAL);
         
         Button btnLoadConn = createButton("加载");
         btnLoadConn.setOnClickListener(v -> loadConnections());
-        btnLayout.addView(btnLoadConn);
+        btnLayout2.addView(btnLoadConn, createButtonParams(1));
         
         Button btnDeleteConn = createButton("删除");
         btnDeleteConn.setOnClickListener(v -> deleteConnection());
-        btnLayout.addView(btnDeleteConn);
+        btnLayout2.addView(btnDeleteConn, createButtonParams(1));
         
-        layoutConnect.addView(btnLayout);
+        layoutConnect.addView(btnLayout2);
+        
+        TextView tvSavedLabel = createLabelText("已保存的连接");
+        layoutConnect.addView(tvSavedLabel);
         
         spinnerConnections = new Spinner(this);
         layoutConnect.addView(spinnerConnections);
         
         mainLayout.addView(layoutConnect);
         
-        layoutBrowser = new LinearLayout(this);
-        layoutBrowser.setOrientation(LinearLayout.VERTICAL);
+        layoutBrowser = createCardLayout();
         layoutBrowser.setVisibility(View.GONE);
         
-        TextView tvPathLabel = new TextView(this);
-        tvPathLabel.setText("当前路径:");
-        tvPathLabel.setTextSize(12);
-        tvPathLabel.setTextColor(Color.parseColor("#999999"));
+        TextView tvPathLabel = createLabelText("当前路径");
         layoutBrowser.addView(tvPathLabel);
         
         tvPath = new TextView(this);
         tvPath.setText("/");
-        tvPath.setTextSize(14);
-        tvPath.setTextColor(Color.parseColor("#333333"));
+        tvPath.setTextSize(16);
+        tvPath.setTextColor(ContextCompat.getColor(this, R.color.primary));
         tvPath.setTypeface(null, Typeface.BOLD);
-        tvPath.setPadding(0, 0, 0, 8);
+        tvPath.setPadding(0, 0, 0, dpToPx(8));
         layoutBrowser.addView(tvPath);
         
         LinearLayout navBtnLayout = new LinearLayout(this);
         navBtnLayout.setOrientation(LinearLayout.HORIZONTAL);
         
-        btnBack = createButton("◀");
+        btnBack = createButton("◀ 后退");
         btnBack.setOnClickListener(v -> goBack());
         btnBack.setEnabled(false);
-        navBtnLayout.addView(btnBack);
+        navBtnLayout.addView(btnBack, createButtonParams(1));
         
-        btnForward = createButton("▶");
+        btnForward = createButton("前进 ▶");
         btnForward.setOnClickListener(v -> goForward());
         btnForward.setEnabled(false);
-        navBtnLayout.addView(btnForward);
+        navBtnLayout.addView(btnForward, createButtonParams(1));
         
-        btnHome = createButton("主页");
+        btnHome = createPrimaryButton("主页");
         btnHome.setOnClickListener(v -> goHome());
-        navBtnLayout.addView(btnHome);
+        navBtnLayout.addView(btnHome, createButtonParams(1));
         
         layoutBrowser.addView(navBtnLayout);
         
@@ -338,48 +354,53 @@ public class MainActivity extends AppCompatActivity {
         
         Button btnUp = createButton("上级");
         btnUp.setOnClickListener(v -> navigateUp());
-        actionBtnLayout.addView(btnUp);
+        actionBtnLayout.addView(btnUp, createButtonParams(1));
         
         Button btnRefresh = createButton("刷新");
         btnRefresh.setOnClickListener(v -> refreshFileList());
-        actionBtnLayout.addView(btnRefresh);
+        actionBtnLayout.addView(btnRefresh, createButtonParams(1));
         
         Button btnNewDir = createButton("新建");
         btnNewDir.setOnClickListener(v -> showCreateDirectoryDialog());
-        actionBtnLayout.addView(btnNewDir);
+        actionBtnLayout.addView(btnNewDir, createButtonParams(1));
         
-        btnUpload = createButton("上传");
+        layoutBrowser.addView(actionBtnLayout);
+        
+        LinearLayout actionBtnLayout2 = new LinearLayout(this);
+        actionBtnLayout2.setOrientation(LinearLayout.HORIZONTAL);
+        
+        btnUpload = createAccentButton("上传");
         btnUpload.setOnClickListener(v -> selectFileToUpload());
-        actionBtnLayout.addView(btnUpload);
+        actionBtnLayout2.addView(btnUpload, createButtonParams(1));
         
         btnPaste = createButton("粘贴");
         btnPaste.setOnClickListener(v -> pasteFromClipboard());
         btnPaste.setEnabled(false);
-        actionBtnLayout.addView(btnPaste);
+        actionBtnLayout2.addView(btnPaste, createButtonParams(1));
         
         Button btnDisconnect = createButton("断开");
         btnDisconnect.setOnClickListener(v -> disconnect());
-        actionBtnLayout.addView(btnDisconnect);
+        actionBtnLayout2.addView(btnDisconnect, createButtonParams(1));
         
-        layoutBrowser.addView(actionBtnLayout);
+        layoutBrowser.addView(actionBtnLayout2);
         
         tvClipboard = new TextView(this);
         tvClipboard.setTextSize(12);
-        tvClipboard.setTextColor(Color.parseColor("#FF9800"));
-        tvClipboard.setPadding(0, 8, 0, 4);
+        tvClipboard.setTextColor(ContextCompat.getColor(this, R.color.accent));
+        tvClipboard.setPadding(0, dpToPx(8), 0, dpToPx(4));
         tvClipboard.setVisibility(View.GONE);
         layoutBrowser.addView(tvClipboard);
         
         layoutTransfer = new LinearLayout(this);
         layoutTransfer.setOrientation(LinearLayout.VERTICAL);
         layoutTransfer.setVisibility(View.GONE);
-        layoutTransfer.setBackgroundColor(Color.parseColor("#F5F5F5"));
-        layoutTransfer.setPadding(8, 8, 8, 8);
+        layoutTransfer.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_card));
+        layoutTransfer.setPadding(dpToPx(12), dpToPx(12), dpToPx(12), dpToPx(12));
         
         tvTransferProgress = new TextView(this);
         tvTransferProgress.setText("准备中...");
         tvTransferProgress.setTextSize(12);
-        tvTransferProgress.setTextColor(Color.parseColor("#666666"));
+        tvTransferProgress.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
         layoutTransfer.addView(tvTransferProgress);
         
         progressBarTransfer = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -393,11 +414,7 @@ public class MainActivity extends AppCompatActivity {
         
         layoutBrowser.addView(layoutTransfer);
         
-        TextView tvFilesLabel = new TextView(this);
-        tvFilesLabel.setText("文件列表:");
-        tvFilesLabel.setTextSize(12);
-        tvFilesLabel.setTextColor(Color.parseColor("#999999"));
-        tvFilesLabel.setPadding(0, 8, 0, 4);
+        TextView tvFilesLabel = createLabelText("文件列表");
         layoutBrowser.addView(tvFilesLabel);
         
         lvFiles = new ListView(this);
@@ -419,16 +436,10 @@ public class MainActivity extends AppCompatActivity {
         
         mainLayout.addView(layoutBrowser);
         
-        layoutShares = new LinearLayout(this);
-        layoutShares.setOrientation(LinearLayout.VERTICAL);
+        layoutShares = createCardLayout();
         layoutShares.setVisibility(View.GONE);
         
-        TextView tvSharesTitle = new TextView(this);
-        tvSharesTitle.setText("可用共享列表:");
-        tvSharesTitle.setTextSize(14);
-        tvSharesTitle.setTextColor(Color.parseColor("#333333"));
-        tvSharesTitle.setTypeface(null, Typeface.BOLD);
-        tvSharesTitle.setPadding(0, 12, 0, 8);
+        TextView tvSharesTitle = createTitleText("可用共享列表");
         layoutShares.addView(tvSharesTitle);
         
         ListView lvShares = new ListView(this);
@@ -455,12 +466,25 @@ public class MainActivity extends AppCompatActivity {
         setContentView(mainLayout);
     }
     
+    private LinearLayout.LayoutParams createButtonParams(float weight) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+            0,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            weight
+        );
+        params.setMargins(dpToPx(2), 0, dpToPx(2), 0);
+        return params;
+    }
+    
     private EditText createEditText(String hint) {
         EditText et = new EditText(this);
         et.setHint(hint);
         et.setTextSize(14);
-        et.setBackgroundColor(Color.parseColor("#F5F5F5"));
-        et.setPadding(12, 12, 12, 12);
+        et.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+        et.setHintTextColor(ContextCompat.getColor(this, R.color.text_hint));
+        et.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_edittext));
+        et.setPadding(dpToPx(12), dpToPx(12), dpToPx(12), dpToPx(12));
+        et.setMinHeight(dpToPx(48));
         return et;
     }
     
@@ -469,7 +493,72 @@ public class MainActivity extends AppCompatActivity {
         btn.setText(text);
         btn.setAllCaps(false);
         btn.setTextSize(13);
+        btn.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+        btn.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_button_secondary));
+        btn.setPadding(dpToPx(12), dpToPx(8), dpToPx(12), dpToPx(8));
+        btn.setMinHeight(dpToPx(40));
         return btn;
+    }
+    
+    private Button createPrimaryButton(String text) {
+        Button btn = new Button(this);
+        btn.setText(text);
+        btn.setAllCaps(false);
+        btn.setTextSize(14);
+        btn.setTextColor(Color.WHITE);
+        btn.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_button_primary));
+        btn.setPadding(dpToPx(16), dpToPx(8), dpToPx(16), dpToPx(8));
+        btn.setMinHeight(dpToPx(44));
+        return btn;
+    }
+    
+    private Button createAccentButton(String text) {
+        Button btn = new Button(this);
+        btn.setText(text);
+        btn.setAllCaps(false);
+        btn.setTextSize(14);
+        btn.setTextColor(Color.WHITE);
+        btn.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_button_accent));
+        btn.setPadding(dpToPx(16), dpToPx(8), dpToPx(16), dpToPx(8));
+        btn.setMinHeight(dpToPx(44));
+        return btn;
+    }
+    
+    private LinearLayout createCardLayout() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_card));
+        card.setPadding(dpToPx(16), dpToPx(16), dpToPx(16), dpToPx(16));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        params.setMargins(0, 0, 0, dpToPx(12));
+        card.setLayoutParams(params);
+        return card;
+    }
+    
+    private TextView createTitleText(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(18);
+        tv.setTextColor(ContextCompat.getColor(this, R.color.primary));
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setPadding(0, 0, 0, dpToPx(12));
+        return tv;
+    }
+    
+    private TextView createLabelText(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(12);
+        tv.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+        tv.setPadding(0, dpToPx(4), 0, dpToPx(4));
+        return tv;
+    }
+    
+    private int dpToPx(int dp) {
+        return (int) (dp * getResources().getDisplayMetrics().density);
     }
     
     private void runNetworkDiagnostics() {
