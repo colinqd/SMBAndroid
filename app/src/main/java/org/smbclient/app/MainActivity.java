@@ -492,11 +492,11 @@ public class MainActivity extends AppCompatActivity {
         Button btn = new Button(this);
         btn.setText(text);
         btn.setAllCaps(false);
-        btn.setTextSize(12);
+        btn.setTextSize(11);
         btn.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
         btn.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_button_secondary));
-        btn.setPadding(dpToPx(6), dpToPx(4), dpToPx(6), dpToPx(4));
-        btn.setMinHeight(dpToPx(20));
+        btn.setPadding(dpToPx(4), dpToPx(2), dpToPx(4), dpToPx(2));
+        btn.setMinHeight(dpToPx(12));
         return btn;
     }
     
@@ -504,11 +504,11 @@ public class MainActivity extends AppCompatActivity {
         Button btn = new Button(this);
         btn.setText(text);
         btn.setAllCaps(false);
-        btn.setTextSize(12);
+        btn.setTextSize(11);
         btn.setTextColor(Color.WHITE);
         btn.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_button_primary));
-        btn.setPadding(dpToPx(8), dpToPx(4), dpToPx(8), dpToPx(4));
-        btn.setMinHeight(dpToPx(22));
+        btn.setPadding(dpToPx(6), dpToPx(2), dpToPx(6), dpToPx(2));
+        btn.setMinHeight(dpToPx(14));
         return btn;
     }
     
@@ -516,11 +516,11 @@ public class MainActivity extends AppCompatActivity {
         Button btn = new Button(this);
         btn.setText(text);
         btn.setAllCaps(false);
-        btn.setTextSize(12);
+        btn.setTextSize(11);
         btn.setTextColor(Color.WHITE);
         btn.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_button_accent));
-        btn.setPadding(dpToPx(8), dpToPx(4), dpToPx(8), dpToPx(4));
-        btn.setMinHeight(dpToPx(22));
+        btn.setPadding(dpToPx(6), dpToPx(2), dpToPx(6), dpToPx(2));
+        btn.setMinHeight(dpToPx(14));
         return btn;
     }
     
@@ -1616,6 +1616,8 @@ public class MainActivity extends AppCompatActivity {
                 Toast.makeText(this, "没有保存的连接", Toast.LENGTH_SHORT).show();
                 return;
             }
+            
+            spinnerConnections.setOnItemSelectedListener(null);
             
             ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_item, connList);
