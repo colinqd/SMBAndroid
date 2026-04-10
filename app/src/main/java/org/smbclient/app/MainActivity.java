@@ -492,11 +492,14 @@ public class MainActivity extends AppCompatActivity {
         Button btn = new Button(this);
         btn.setText(text);
         btn.setAllCaps(false);
-        btn.setTextSize(11);
+        btn.setTextSize(13);
         btn.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
         btn.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_button_secondary));
-        btn.setPadding(dpToPx(4), dpToPx(2), dpToPx(4), dpToPx(2));
-        btn.setMinHeight(dpToPx(12));
+        btn.setPadding(dpToPx(12), dpToPx(4), dpToPx(12), dpToPx(4));
+        btn.setMinHeight(0);
+        btn.setMinimumHeight(0);
+        btn.setMinWidth(0);
+        btn.setMinimumWidth(0);
         return btn;
     }
     
@@ -504,11 +507,14 @@ public class MainActivity extends AppCompatActivity {
         Button btn = new Button(this);
         btn.setText(text);
         btn.setAllCaps(false);
-        btn.setTextSize(11);
+        btn.setTextSize(13);
         btn.setTextColor(Color.WHITE);
         btn.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_button_primary));
-        btn.setPadding(dpToPx(6), dpToPx(2), dpToPx(6), dpToPx(2));
-        btn.setMinHeight(dpToPx(14));
+        btn.setPadding(dpToPx(14), dpToPx(4), dpToPx(14), dpToPx(4));
+        btn.setMinHeight(0);
+        btn.setMinimumHeight(0);
+        btn.setMinWidth(0);
+        btn.setMinimumWidth(0);
         return btn;
     }
     
@@ -516,11 +522,14 @@ public class MainActivity extends AppCompatActivity {
         Button btn = new Button(this);
         btn.setText(text);
         btn.setAllCaps(false);
-        btn.setTextSize(11);
+        btn.setTextSize(13);
         btn.setTextColor(Color.WHITE);
         btn.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_button_accent));
-        btn.setPadding(dpToPx(6), dpToPx(2), dpToPx(6), dpToPx(2));
-        btn.setMinHeight(dpToPx(14));
+        btn.setPadding(dpToPx(14), dpToPx(4), dpToPx(14), dpToPx(4));
+        btn.setMinHeight(0);
+        btn.setMinimumHeight(0);
+        btn.setMinWidth(0);
+        btn.setMinimumWidth(0);
         return btn;
     }
     
@@ -847,6 +856,11 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         
+        if (connectionManager == null) {
+            showError("连接管理器未初始化，请重启应用");
+            return;
+        }
+        
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         builder.setTitle("保存连接");
         
@@ -861,26 +875,40 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             
+            final String jsonStr;
             try {
-                Map<String, Object> connData = new HashMap<>();
+                JSONObject connData = new JSONObject();
                 connData.put("name", name);
                 connData.put("server_ip", serverIp);
                 connData.put("port", port);
                 connData.put("username", username);
                 connData.put("password", password);
                 connData.put("share_name", shareName);
-                
-                PyObject pyDict = py.getBuiltins().callAttr("dict");
-                for (Map.Entry<String, Object> entry : connData.entrySet()) {
-                    pyDict.callAttr("__setitem__", entry.getKey(), entry.getValue());
-                }
-                
-                connectionManager.callAttr("save_connection", pyDict);
-                Toast.makeText(this, "连接已保存: " + name, Toast.LENGTH_SHORT).show();
-                loadConnections();
+                jsonStr = connData.toString();
             } catch (Exception e) {
-                showError("保存失败: " + e.getMessage());
+                showError("构建数据失败: " + e.getMessage());
+                return;
             }
+            
+            new Thread(() -> {
+                try {
+                    String resultJson = connectionManager.callAttr("save_connection_json", jsonStr).toString();
+                    JSONArray resultArray = new JSONArray(resultJson);
+                    boolean success = resultArray.getBoolean(0);
+                    String message = resultArray.getString(1);
+                    
+                    mainHandler.post(() -> {
+                        if (success) {
+                            Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show();
+                            loadConnections();
+                        } else {
+                            showError(message);
+                        }
+                    });
+                } catch (Exception e) {
+                    mainHandler.post(() -> showError("保存失败: " + e.getMessage()));
+                }
+            }).start();
         });
         builder.setNegativeButton("取消", null);
         builder.show();

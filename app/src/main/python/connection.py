@@ -272,6 +272,33 @@ class SMBConnectionManager:
             }
             Settings.save_servers(servers)
 
+    def save_connection_json(self, conn_data_json: str) -> str:
+        import json
+        from settings import Settings
+        try:
+            conn_data = json.loads(conn_data_json)
+            name = conn_data.get('name', '')
+            if not name:
+                return json.dumps([False, "连接名称不能为空"])
+            
+            servers = Settings.load_servers()
+            servers[name] = {
+                'server_ip': str(conn_data.get('server_ip', '')),
+                'port': str(conn_data.get('port', '445')),
+                'username': str(conn_data.get('username', '')),
+                'password': str(conn_data.get('password', '')),
+                'share_name': str(conn_data.get('share_name', '')),
+            }
+            result = Settings.save_servers(servers)
+            if result:
+                return json.dumps([True, f"连接已保存: {name}"])
+            else:
+                return json.dumps([False, "保存配置文件失败"])
+        except json.JSONDecodeError as e:
+            return json.dumps([False, f"数据格式错误: {str(e)}"])
+        except Exception as e:
+            return json.dumps([False, f"保存失败: {str(e)}"])
+
     def delete_connection(self, name: str) -> str:
         import json
         from settings import Settings
