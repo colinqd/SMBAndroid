@@ -106,6 +106,8 @@ public class MainActivity extends AppCompatActivity {
     
     private boolean isTransferring = false;
     private volatile boolean cancelTransfer = false;
+    private volatile boolean transferProgressRunning = false;
+    private Thread transferProgressThread;
     private Map<String, TransferInfo> transferRecords = new ConcurrentHashMap<>();
     private static final String TRANSFER_RECORDS_FILE = "transfer_records.dat";
 
@@ -146,45 +148,25 @@ public class MainActivity extends AppCompatActivity {
     
     private void checkPermissions() {
         List<String> permissions = new ArrayList<>();
-        
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.INTERNET) 
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.INTERNET)
                 != PackageManager.PERMISSION_GRANTED) {
             permissions.add(Manifest.permission.INTERNET);
         }
-        
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_NETWORK_STATE) 
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_NETWORK_STATE)
                 != PackageManager.PERMISSION_GRANTED) {
             permissions.add(Manifest.permission.ACCESS_NETWORK_STATE);
         }
-        
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (!Environment.isExternalStorageManager()) {
-                try {
-                    Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                    intent.setData(android.net.Uri.parse("package:" + getPackageName()));
-                    startActivityForResult(intent, PERMISSION_REQUEST_CODE);
-                } catch (Exception e) {
-                    Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
-                    startActivityForResult(intent, PERMISSION_REQUEST_CODE);
-                }
-            }
-        } else {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) 
-                    != PackageManager.PERMISSION_GRANTED) {
-                permissions.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
-            }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) 
-                    != PackageManager.PERMISSION_GRANTED) {
-                permissions.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-            }
-        }
-        
+
+        // 文件读写全部通过 SAF（ACTION_OPEN_DOCUMENT_TREE / ACTION_GET_CONTENT）或
+        // 应用私有目录完成，因此不再申请任何存储权限。
         if (!permissions.isEmpty()) {
-            ActivityCompat.requestPermissions(this, 
-                permissions.toArray(new String[0]), PERMISSION_REQUEST_CODE);
+            ActivityCompat.requestPermissions(this,
+                    permissions.toArray(new String[0]), PERMISSION_REQUEST_CODE);
         }
     }
-    
+
     private void setupGestureDetector() {
         gestureDetector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override
@@ -1103,74 +1085,92 @@ public class MainActivity extends AppCompatActivity {
     
     private void uploadFile(Uri uri) {
         try {
-            String fileName = getFileNameFromUri(uri);
+            final String fileName = getFileNameFromUri(uri);
             showTransferUI(true, "上传: " + fileName);
-            
+
+            // 能拿到真实文件路径时直接上传，避免先拷一份到缓存导致双倍磁盘占用
+            final String directPath = resolveDirectFilePath(uri);
+
             new Thread(() -> {
+                java.io.File tempFile = null;
                 try {
-                    java.io.InputStream inputStream = getContentResolver().openInputStream(uri);
-                    if (inputStream == null) {
-                        mainHandler.post(() -> {
-                            hideTransferUI();
-                            showError("无法读取文件");
-                        });
-                        return;
-                    }
-                    
-                    String tempPath = getCacheDir().getAbsolutePath() + "/upload_temp_" + fileName;
-                    java.io.File tempFile = new java.io.File(tempPath);
-                    
-                    java.io.FileOutputStream fos = new java.io.FileOutputStream(tempFile);
-                    byte[] buffer = new byte[8192];
-                    int bytesRead;
-                    
-                    while ((bytesRead = inputStream.read(buffer)) != -1) {
-                        if (cancelTransfer) {
-                            inputStream.close();
-                            fos.close();
-                            tempFile.delete();
+                    String uploadPath;
+                    if (directPath != null) {
+                        uploadPath = directPath;
+                    } else {
+                        java.io.InputStream inputStream = getContentResolver().openInputStream(uri);
+                        if (inputStream == null) {
                             mainHandler.post(() -> {
                                 hideTransferUI();
-                                Toast.makeText(this, "上传已取消", Toast.LENGTH_SHORT).show();
+                                showError("无法读取文件");
                             });
                             return;
                         }
-                        fos.write(buffer, 0, bytesRead);
+
+                        tempFile = new java.io.File(getCacheDir(),
+                                "upload_temp_" + System.currentTimeMillis() + "_" + sanitizeFileName(fileName));
+                        java.io.FileOutputStream fos = new java.io.FileOutputStream(tempFile);
+                        byte[] buffer = new byte[8192];
+                        int bytesRead;
+                        long copied = 0;
+
+                        while ((bytesRead = inputStream.read(buffer)) != -1) {
+                            if (cancelTransfer) {
+                                inputStream.close();
+                                fos.close();
+                                mainHandler.post(() -> {
+                                    hideTransferUI();
+                                    Toast.makeText(this, "上传已取消", Toast.LENGTH_SHORT).show();
+                                });
+                                return;
+                            }
+                            fos.write(buffer, 0, bytesRead);
+                            copied += bytesRead;
+                            final long copiedNow = copied;
+                            mainHandler.post(() -> tvTransferProgress.setText(
+                                    "准备上传: " + fileName + "  " + formatSize(copiedNow)));
+                        }
+
+                        inputStream.close();
+                        fos.close();
+                        uploadPath = tempFile.getAbsolutePath();
                     }
-                    
-                    inputStream.close();
-                    fos.close();
-                    
-                    String resultJson = fileBrowser.callAttr("upload_file", fileName, tempPath).toString();
-                    JSONArray resultArray = new JSONArray(resultJson);
-                    boolean success = resultArray.getBoolean(0);
-                    String message = resultArray.getString(1);
-                    
-                    tempFile.delete();
-                    
+
+                    String resultJson = fileBrowser.callAttr("upload_file", fileName, uploadPath).toString();
+                    JSONObject result = new JSONObject(resultJson);
+                    boolean success = result.optBoolean("success", false);
+                    boolean cancelled = result.optBoolean("cancelled", false);
+                    String message = result.optString("message", "");
+
                     mainHandler.post(() -> {
                         hideTransferUI();
                         if (success) {
                             Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
                             refreshFileList();
+                        } else if (cancelled) {
+                            Toast.makeText(this, "上传已取消", Toast.LENGTH_SHORT).show();
                         } else {
                             showError(message);
                         }
                     });
-                    
+
                 } catch (Exception e) {
                     mainHandler.post(() -> {
                         hideTransferUI();
                         showError("上传失败: " + e.getMessage());
                     });
+                } finally {
+                    if (tempFile != null) {
+                        tempFile.delete();
+                    }
                 }
             }).start();
-            
+
         } catch (Exception e) {
             showError("上传失败: " + e.getMessage());
         }
     }
-    
+
     private String getFileNameFromUri(Uri uri) {
         String fileName = "upload_file";
         String scheme = uri.getScheme();
@@ -1304,74 +1304,172 @@ public class MainActivity extends AppCompatActivity {
     
     private void performDownload(String filename, String transferKey, TransferInfo info) {
         showTransferUI(true, "下载: " + filename);
-        isTransferring = true;
-        cancelTransfer = false;
-        
+
         new Thread(() -> {
             try {
-                String resultJson = fileBrowser.callAttr("download_file_resume", 
-                    filename, 
-                    info.localPath, 
-                    info.transferredBytes).toString();
-                
+                String resultJson = fileBrowser.callAttr("download_file_resume",
+                        filename,
+                        info.localPath,
+                        info.transferredBytes).toString();
+
                 JSONObject result = new JSONObject(resultJson);
-                boolean success = result.getBoolean("success");
-                String message = result.getString("message");
+                boolean success = result.optBoolean("success", false);
+                boolean cancelled = result.optBoolean("cancelled", false);
+                String message = result.optString("message", "");
                 long totalBytes = result.optLong("total_bytes", 0);
                 long transferredBytes = result.optLong("transferred_bytes", 0);
-                
+
                 if (success) {
                     transferRecords.remove(transferKey);
                     saveTransferRecords();
-                    
                     mainHandler.post(() -> {
                         hideTransferUI();
                         Toast.makeText(this, "下载完成: " + filename, Toast.LENGTH_SHORT).show();
                     });
-                } else if (cancelTransfer) {
+                } else if (cancelled) {
                     info.transferredBytes = transferredBytes;
                     info.totalBytes = totalBytes;
                     transferRecords.put(transferKey, info);
                     saveTransferRecords();
-                    
                     mainHandler.post(() -> {
                         hideTransferUI();
-                        Toast.makeText(this, "下载已暂停，可稍后继续", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "下载已取消，可稍后继续", Toast.LENGTH_SHORT).show();
                     });
                 } else {
+                    info.transferredBytes = transferredBytes;
+                    info.totalBytes = totalBytes;
+                    transferRecords.put(transferKey, info);
+                    saveTransferRecords();
                     mainHandler.post(() -> {
                         hideTransferUI();
                         showError(message);
                     });
                 }
-                
+
             } catch (Exception e) {
                 mainHandler.post(() -> {
                     hideTransferUI();
                     showError("下载失败: " + e.getMessage());
                 });
             }
-            
-            isTransferring = false;
         }).start();
     }
-    
+
     private void cancelCurrentTransfer() {
+        if (cancelTransfer) {
+            return;
+        }
         cancelTransfer = true;
+        tvTransferProgress.setText("正在取消…");
+        btnCancelTransfer.setEnabled(false);
+
+        // 取消信号必须交给 Python 侧：阻塞中的 SMB 读写只在块边界检查该标志
+        new Thread(() -> {
+            try {
+                connectionManager.callAttr("cancel_transfer");
+            } catch (Exception e) {
+                mainHandler.post(() -> showError("取消失败: " + e.getMessage()));
+            }
+        }).start();
     }
-    
+
+    private void startTransferProgressPolling() {
+        stopTransferProgressPolling();
+        transferProgressRunning = true;
+        transferProgressThread = new Thread(() -> {
+            while (transferProgressRunning) {
+                try {
+                    String stateJson = connectionManager.callAttr("get_transfer_state_json").toString();
+                    JSONObject state = new JSONObject(stateJson);
+                    if (state.optBoolean("active", false)) {
+                        long transferred = state.optLong("transferred", 0);
+                        long total = state.optLong("total", 0);
+                        String kind = state.optString("kind", "");
+                        String name = state.optString("name", "");
+                        String opText = "upload".equals(kind) ? "上传" : "下载";
+                        final int percent = total > 0 ? (int) Math.min(100, transferred * 100 / total) : 0;
+                        final String text = total > 0
+                                ? (opText + ": " + name + "  " + formatSize(transferred)
+                                   + " / " + formatSize(total) + "  " + percent + "%")
+                                : (opText + ": " + name + "  " + formatSize(transferred));
+                        mainHandler.post(() -> {
+                            progressBarTransfer.setProgress(percent);
+                            tvTransferProgress.setText(text);
+                        });
+                    }
+                } catch (Exception ignored) {
+                    // 轮询失败不影响传输本身
+                }
+                try {
+                    Thread.sleep(300);
+                } catch (InterruptedException e) {
+                    break;
+                }
+            }
+        });
+        transferProgressThread.start();
+    }
+
+    private void stopTransferProgressPolling() {
+        transferProgressRunning = false;
+        if (transferProgressThread != null) {
+            transferProgressThread.interrupt();
+            transferProgressThread = null;
+        }
+    }
+
+    private static String sanitizeFileName(String name) {
+        if (name == null || name.isEmpty()) {
+            return "file";
+        }
+        StringBuilder sb = new StringBuilder(name.length());
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (Character.isLetterOrDigit(c) || c == '.' || c == '_' || c == '-') {
+                sb.append(c);
+            } else {
+                sb.append('_');
+            }
+        }
+        return sb.toString();
+    }
+
+    private String resolveDirectFilePath(Uri uri) {
+        try {
+            if (uri != null && "file".equals(uri.getScheme())) {
+                String path = uri.getPath();
+                if (path != null && new java.io.File(path).exists()) {
+                    return path;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
     private void showTransferUI(boolean show, String message) {
         layoutTransfer.setVisibility(show ? View.VISIBLE : View.GONE);
-        tvTransferProgress.setText(message);
-        progressBarTransfer.setProgress(0);
+        if (show) {
+            cancelTransfer = false;
+            isTransferring = true;
+            btnCancelTransfer.setEnabled(true);
+            tvTransferProgress.setText(message);
+            progressBarTransfer.setProgress(0);
+            startTransferProgressPolling();
+        } else {
+            stopTransferProgressPolling();
+        }
     }
-    
+
     private void hideTransferUI() {
+        stopTransferProgressPolling();
         layoutTransfer.setVisibility(View.GONE);
         isTransferring = false;
         cancelTransfer = false;
+        btnCancelTransfer.setEnabled(true);
+        progressBarTransfer.setProgress(0);
     }
-    
+
     private String formatSize(long bytes) {
         if (bytes < 1024) return bytes + " B";
         if (bytes < 1024 * 1024) return String.format("%.1f KB", bytes / 1024.0);
@@ -1775,18 +1873,17 @@ public class MainActivity extends AppCompatActivity {
     
     private void performDownloadToUri(String filename, String transferKey, TransferInfo info, Uri treeUri) {
         showTransferUI(true, "下载: " + filename);
-        isTransferring = true;
-        cancelTransfer = false;
-        
+
         new Thread(() -> {
             try {
-                String safeFilename = filename.replaceAll("[^a-zA-Z0-9._-]", "_");
-                java.io.File tempFile = new java.io.File(getCacheDir(), "download_temp_" + System.currentTimeMillis() + "_" + safeFilename);
-                
+                String safeFilename = sanitizeFileName(filename);
+                java.io.File tempFile = new java.io.File(getCacheDir(),
+                        "download_temp_" + System.currentTimeMillis() + "_" + safeFilename);
+
                 if (tempFile.exists()) {
                     tempFile.delete();
                 }
-                
+
                 if (info.transferredBytes > 0) {
                     java.io.File existingFile = new java.io.File(getCacheDir(), "download_resume_" + safeFilename);
                     if (existingFile.exists() && existingFile.length() >= info.transferredBytes) {
@@ -1795,74 +1892,72 @@ public class MainActivity extends AppCompatActivity {
                         info.transferredBytes = 0;
                     }
                 }
-                
-                String resultJson = fileBrowser.callAttr("download_file_resume", 
-                    filename, 
-                    tempFile.getAbsolutePath(), 
-                    info.transferredBytes).toString();
-                
+
+                final java.io.File finalTempFile = tempFile;
+                String resultJson = fileBrowser.callAttr("download_file_resume",
+                        filename,
+                        finalTempFile.getAbsolutePath(),
+                        info.transferredBytes).toString();
+
                 JSONObject result = new JSONObject(resultJson);
-                boolean success = result.getBoolean("success");
-                String message = result.getString("message");
+                boolean success = result.optBoolean("success", false);
+                boolean cancelled = result.optBoolean("cancelled", false);
+                String message = result.optString("message", "");
                 long totalBytes = result.optLong("total_bytes", 0);
                 long transferredBytes = result.optLong("transferred_bytes", 0);
-                
+
                 if (success) {
                     Uri documentUri = getOrCreateDocumentUri(treeUri, filename);
                     if (documentUri != null) {
-                        boolean copySuccess = copyTempFileToUri(tempFile, documentUri);
+                        boolean copySuccess = copyTempFileToUri(finalTempFile, documentUri);
                         if (copySuccess) {
-                            tempFile.delete();
+                            finalTempFile.delete();
                             transferRecords.remove(transferKey);
                             saveTransferRecords();
-                            
                             mainHandler.post(() -> {
                                 hideTransferUI();
                                 Toast.makeText(this, "下载完成: " + filename, Toast.LENGTH_SHORT).show();
                             });
                         } else {
-                            tempFile.delete();
+                            finalTempFile.delete();
                             mainHandler.post(() -> {
                                 hideTransferUI();
                                 showError("保存文件到指定目录失败");
                             });
                         }
                     } else {
-                        tempFile.delete();
+                        finalTempFile.delete();
                         mainHandler.post(() -> {
                             hideTransferUI();
                             showError("无法在目标目录创建文件");
                         });
                     }
-                } else if (cancelTransfer) {
+                } else if (cancelled) {
                     info.transferredBytes = transferredBytes;
                     info.totalBytes = totalBytes;
                     transferRecords.put(transferKey, info);
                     saveTransferRecords();
-                    
                     mainHandler.post(() -> {
                         hideTransferUI();
-                        Toast.makeText(this, "下载已暂停，可稍后继续", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "下载已取消，可稍后继续", Toast.LENGTH_SHORT).show();
                     });
                 } else {
-                    tempFile.delete();
+                    finalTempFile.delete();
                     mainHandler.post(() -> {
                         hideTransferUI();
                         showError(message);
                     });
                 }
-                
+
             } catch (Exception e) {
                 mainHandler.post(() -> {
                     hideTransferUI();
                     showError("下载失败: " + e.getMessage());
                 });
             }
-            
-            isTransferring = false;
         }).start();
     }
-    
+
     private Uri createDocumentUri(Uri treeUri, String filename) {
         try {
             String treeDocumentId = android.provider.DocumentsContract.getTreeDocumentId(treeUri);

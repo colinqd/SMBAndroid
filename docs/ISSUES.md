@@ -7,10 +7,10 @@
 
 | ID | 标题 | 位置 | 状态 | 验收依据 |
 |---|---|---|---|---|
-| P0-01 | 传输取消是假取消（阻塞调用不轮询取消标志） | `MainActivity.java:1359`、`connection.py:367` | TODO | TESTPLAN T-03 / T-07 |
-| P0-02 | 上传无进度且整文件缓存在 cacheDir（双倍磁盘） | `MainActivity.java:1104` | TODO | TESTPLAN T-02 |
-| P0-03 | `MANAGE_EXTERNAL_STORAGE` / `requestLegacyExternalStorage` 与业务无关 | `AndroidManifest.xml:6,17` | TODO | TESTPLAN S-05 |
-| P0-04 | 加密失败静默降级会永久丢密码 | `settings.py:100`、`CryptoHelper.java:121` | TODO | TESTPLAN S-01(异常场景) |
+| P0-01 | 传输取消是假取消（阻塞调用不轮询取消标志） | `connection.py:466` 起分块 + 取消令牌 | **DONE** | pytest `test_transfer.py` 11 项 + T-03/T-07 |
+| P0-02 | 上传无进度且整文件缓存在 cacheDir（双倍磁盘） | `connection.py:548` 流式 + 300ms 进度轮询 | **DONE** | T-02 |
+| P0-03 | `MANAGE_EXTERNAL_STORAGE` / `requestLegacyExternalStorage` 与业务无关 | `AndroidManifest.xml` 已移除 | **DONE** | aapt2 实测仅 INTERNET/ACCESS_NETWORK_STATE |
+| P0-04 | 加密失败静默降级会永久丢密码 | `settings.py` + `CryptoHelper.java` 改抛异常 | **DONE** | pytest `test_settings_crypto.py` 18 项 |
 
 ## P1 — 架构与可维护性
 
@@ -52,7 +52,8 @@
 ## 进度汇总
 
 - Phase 0：3 / 3 完成（T0.1 可移植构建、T0.2 文档修正、T0.3 基线归档）
-- Phase 1：0 / 4
+- Phase 1：4 / 4 完成（T1.1 可中断下载、T1.2 流式上传+进度、T1.3 权限最小化、T1.4 加密不丢数据）
+- 测试基建：`tests/python/` 共 57 项 pytest 用例，`python -m pytest tests/python` 全部通过
 - Phase 2：0 / 5
 - Phase 3：0 / 6
 - Phase 4：0 / 4

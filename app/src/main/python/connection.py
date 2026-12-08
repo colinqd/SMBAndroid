@@ -10,6 +10,120 @@ except ImportError:
     SMBException = Exception
 
 
+class TransferCancelled(Exception):
+    """传输被用户取消。由可取消读写包装器在数据块边界抛出。"""
+
+
+class TransferState(object):
+    """进程内传输状态（下载/上传共享），供 Java 侧轮询进度并下发取消。"""
+
+    def __init__(self):
+        import threading
+        self._lock = threading.Lock()
+        self.kind = ""
+        self.name = ""
+        self.transferred = 0
+        self.total = 0
+        self.active = False
+        self.cancelled = False
+
+    def begin(self, kind, name, total=0, already=0):
+        with self._lock:
+            self.kind = kind
+            self.name = name
+            self.total = int(total or 0)
+            self.transferred = int(already or 0)
+            self.active = True
+            self.cancelled = False
+
+    def is_cancelled(self):
+        with self._lock:
+            return self.cancelled
+
+    def cancel(self):
+        with self._lock:
+            if not self.active:
+                return False
+            self.cancelled = True
+            return True
+
+    def progress(self, delta):
+        with self._lock:
+            self.transferred += int(delta)
+            return self.transferred
+
+    def finish(self):
+        with self._lock:
+            self.active = False
+
+    def snapshot(self):
+        with self._lock:
+            return {
+                "active": self.active,
+                "kind": self.kind,
+                "name": self.name,
+                "transferred": self.transferred,
+                "total": self.total,
+                "cancelled": self.cancelled,
+            }
+
+
+TRANSFER_STATE = TransferState()
+
+
+class CancellableWriter(object):
+    """包装本地文件对象：每写入一块前检查取消标志，取消时抛 TransferCancelled。"""
+
+    def __init__(self, file_obj, state):
+        self._file = file_obj
+        self._state = state
+
+    def write(self, data):
+        if self._state.is_cancelled():
+            raise TransferCancelled("transfer cancelled")
+        written = self._file.write(data)
+        self._state.progress(len(data))
+        return written
+
+    def flush(self):
+        return self._file.flush()
+
+    def tell(self):
+        return self._file.tell()
+
+    def seek(self, offset, whence=0):
+        return self._file.seek(offset, whence)
+
+    def close(self):
+        # 底层文件由调用方负责关闭
+        return None
+
+
+class CancellableReader(object):
+    """包装本地文件对象：每读取一块前检查取消标志，取消时抛 TransferCancelled。"""
+
+    def __init__(self, file_obj, state):
+        self._file = file_obj
+        self._state = state
+
+    def read(self, size=-1):
+        if self._state.is_cancelled():
+            raise TransferCancelled("transfer cancelled")
+        data = self._file.read(size)
+        if data:
+            self._state.progress(len(data))
+        return data
+
+    def seek(self, offset, whence=0):
+        return self._file.seek(offset, whence)
+
+    def tell(self):
+        return self._file.tell()
+
+    def close(self):
+        return None
+
+
 class SMBConnectionManager:
     def __init__(self):
         self.conn: Optional[SMBConnection] = None
@@ -344,105 +458,162 @@ class SMBConnectionManager:
 
     def download_file(self, share: str, remote_path: str, local_path: str) -> str:
         import json
-        try:
-            if not self.conn:
-                return json.dumps([False, "未连接到服务器"])
-            
-            smb_path = self._normalize_file_path(remote_path)
-            print(f"下载文件: share={share}, remote={smb_path}, local={local_path}")
-            
-            import os
-            os.makedirs(os.path.dirname(local_path), exist_ok=True)
-            
-            with open(local_path, 'wb') as local_file:
-                self.conn.retrieveFile(share, smb_path, local_file)
-            
-            file_size = os.path.getsize(local_path)
-            print(f"下载完成: {file_size} bytes")
-            return json.dumps([True, f"下载成功 ({file_size} bytes)", local_path])
-        except Exception as e:
-            print(f"下载失败: {str(e)}")
-            return json.dumps([False, f"下载失败: {str(e)}"])
+        data = json.loads(self.download_file_resume(share, remote_path, local_path, 0))
+        if data.get("success"):
+            return json.dumps([True, data.get("message", "下载成功"), local_path])
+        return json.dumps([False, data.get("message", "下载失败")])
 
-    def download_file_resume(self, share: str, remote_path: str, local_path: str, start_offset: int = 0) -> str:
+    def download_file_resume(self, share: str, remote_path: str, local_path: str,
+                             start_offset: int = 0) -> str:
+        """断点续传下载。每写入一块检查取消标志，因此取消能在块边界及时生效。"""
         import json
         import os
+        result = {
+            "success": False,
+            "cancelled": False,
+            "message": "",
+            "total_bytes": 0,
+            "transferred_bytes": 0,
+        }
         try:
             if not self.conn:
-                return json.dumps({"success": False, "message": "未连接到服务器", "transferred_bytes": 0})
-            
+                result["message"] = "未连接到服务器"
+                return json.dumps(result)
+
             smb_path = self._normalize_file_path(remote_path)
-            print(f"断点续传下载: share={share}, remote={smb_path}, local={local_path}, offset={start_offset}")
-            
+            print("断点续传下载: share=%s, remote=%s, local=%s, offset=%s"
+                  % (share, smb_path, local_path, start_offset))
+
             local_dir = os.path.dirname(local_path)
             if local_dir:
                 os.makedirs(local_dir, exist_ok=True)
-            
+
             try:
-                file_info = self.conn.getAttributes(share, smb_path)
-                total_size = file_info.file_size
+                total_size = int(self.conn.getAttributes(share, smb_path).file_size)
             except Exception as e:
-                print(f"获取文件信息失败: {str(e)}")
-                return json.dumps({"success": False, "message": f"获取文件信息失败: {str(e)}", "transferred_bytes": 0})
-            
+                result["message"] = "获取文件信息失败: %s" % e
+                return json.dumps(result)
+
+            start_offset = int(start_offset or 0)
+            if start_offset < 0:
+                start_offset = 0
             if start_offset > 0:
-                if not os.path.exists(local_path):
+                if not os.path.exists(local_path) or os.path.getsize(local_path) < start_offset:
                     start_offset = 0
-                elif os.path.getsize(local_path) < start_offset:
-                    start_offset = 0
-            
+
+            result["total_bytes"] = total_size
+            TRANSFER_STATE.begin("download", os.path.basename(local_path), total_size, start_offset)
+
+            cancelled = False
+            error = None
             try:
-                with open(local_path, 'ab' if start_offset > 0 else 'wb') as local_file:
-                    self.conn.retrieveFileFromOffset(share, smb_path, local_file, start_offset)
+                mode = "ab" if start_offset > 0 else "wb"
+                with open(local_path, mode) as local_file:
+                    writer = CancellableWriter(local_file, TRANSFER_STATE)
+                    self.conn.retrieveFileFromOffset(share, smb_path, writer, start_offset)
+            except TransferCancelled:
+                cancelled = True
             except Exception as e:
-                error_msg = str(e)
-                print(f"下载过程中出错: {error_msg}")
-                
-                if os.path.exists(local_path):
-                    current_size = os.path.getsize(local_path)
-                    return json.dumps({
-                        "success": False,
-                        "message": f"下载中断: {error_msg}",
-                        "total_bytes": total_size,
-                        "transferred_bytes": current_size
-                    })
-                return json.dumps({"success": False, "message": f"下载失败: {error_msg}", "transferred_bytes": 0})
-            
+                error = e
+            finally:
+                TRANSFER_STATE.finish()
+
             final_size = os.path.getsize(local_path) if os.path.exists(local_path) else 0
-            print(f"下载完成: {final_size}/{total_size} bytes")
-            
-            return json.dumps({
-                "success": True,
-                "message": "下载成功",
-                "total_bytes": total_size,
-                "transferred_bytes": final_size
-            })
+            result["transferred_bytes"] = final_size
+
+            if cancelled:
+                result["cancelled"] = True
+                result["message"] = "下载已取消"
+                print("下载已取消: %s/%s bytes" % (final_size, total_size))
+                return json.dumps(result)
+            if error is not None:
+                result["message"] = "下载中断: %s" % error
+                import traceback
+                traceback.print_exc()
+                return json.dumps(result)
+            if total_size and final_size < total_size:
+                result["message"] = "下载不完整: %s/%s bytes" % (final_size, total_size)
+                return json.dumps(result)
+
+            result["success"] = True
+            result["message"] = "下载成功"
+            print("下载完成: %s/%s bytes" % (final_size, total_size))
+            return json.dumps(result)
         except Exception as e:
-            print(f"断点续传失败: {str(e)}")
+            result["message"] = "下载失败: %s" % e
             import traceback
             traceback.print_exc()
-            return json.dumps({"success": False, "message": f"下载失败: {str(e)}", "transferred_bytes": start_offset})
+            return json.dumps(result)
 
     def upload_file(self, share: str, local_path: str, remote_path: str) -> str:
+        """流式上传：直接用包装流交给 pysmb，边读边上报进度并响应取消。"""
         import json
+        import os
+        result = {
+            "success": False,
+            "cancelled": False,
+            "message": "",
+            "total_bytes": 0,
+            "transferred_bytes": 0,
+        }
         try:
             if not self.conn:
-                return json.dumps([False, "未连接到服务器"])
-            
-            import os
+                result["message"] = "未连接到服务器"
+                return json.dumps(result)
             if not os.path.exists(local_path):
-                return json.dumps([False, "本地文件不存在"])
-            
+                result["message"] = "本地文件不存在"
+                return json.dumps(result)
+
             smb_path = self._normalize_file_path(remote_path)
-            print(f"上传文件: share={share}, local={local_path}, remote={smb_path}")
-            
             file_size = os.path.getsize(local_path)
-            
-            with open(local_path, 'rb') as local_file:
-                self.conn.storeFile(share, smb_path, local_file)
-            
-            print(f"上传完成: {file_size} bytes")
-            return json.dumps([True, f"上传成功 ({file_size} bytes)"])
+            result["total_bytes"] = file_size
+            print("上传文件: share=%s, local=%s, remote=%s, size=%s"
+                  % (share, local_path, smb_path, file_size))
+
+            TRANSFER_STATE.begin("upload", os.path.basename(local_path), file_size, 0)
+            cancelled = False
+            error = None
+            try:
+                with open(local_path, "rb") as local_file:
+                    reader = CancellableReader(local_file, TRANSFER_STATE)
+                    self.conn.storeFile(share, smb_path, reader)
+            except TransferCancelled:
+                cancelled = True
+            except Exception as e:
+                error = e
+            finally:
+                snapshot = TRANSFER_STATE.snapshot()
+                TRANSFER_STATE.finish()
+
+            result["transferred_bytes"] = snapshot["transferred"]
+
+            if cancelled:
+                result["cancelled"] = True
+                result["message"] = "上传已取消"
+                try:
+                    self.conn.deleteFiles(share, smb_path)
+                except Exception as cleanup_error:
+                    print("清理未完成的上传文件失败: %s" % cleanup_error)
+                return json.dumps(result)
+            if error is not None:
+                result["message"] = "上传失败: %s" % error
+                return json.dumps(result)
+
+            result["success"] = True
+            result["message"] = "上传成功 (%s bytes)" % file_size
+            print("上传完成: %s bytes" % file_size)
+            return json.dumps(result)
         except Exception as e:
-            print(f"上传失败: {str(e)}")
-            return json.dumps([False, f"上传失败: {str(e)}"])
+            result["message"] = "上传失败: %s" % e
+            return json.dumps(result)
+
+    def cancel_transfer(self) -> bool:
+        """下发取消：下一次块边界检查时传输会抛出 TransferCancelled 并停止。"""
+        return TRANSFER_STATE.cancel()
+
+    def get_transfer_state_json(self) -> str:
+        import json
+        return json.dumps(TRANSFER_STATE.snapshot())
+
+    def is_transferring(self) -> bool:
+        return bool(TRANSFER_STATE.snapshot()["active"])

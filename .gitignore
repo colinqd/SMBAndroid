@@ -17,3 +17,8 @@ captures/
 !gradle-wrapper.jar
 .DS_Store
 Thumbs.db
+
+# Python 单测缓存与一次性迁移脚本
+__pycache__/
+*.pyc
+patch_*.py
