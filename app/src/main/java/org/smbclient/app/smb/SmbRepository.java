@@ -22,14 +22,26 @@ import java.util.concurrent.TimeUnit;
  * 1. 收口所有 `callAttr` 与 JSON 解析（UI 层不再出现 PyObject / JSONArray）
  * 2. 用固定大小线程池取代散落的 `new Thread`
  * 3. 用信号量保证连接级操作串行，避免并发调用同一个 SMB 连接
+ * 4. 控制通道（取消失、进度）单独一条线程，永远不被闸门卡住
  */
 public final class SmbRepository {
 
     private static final int POOL_SIZE = 4;
 
+    /** 抢连接闸门的等待上限。超过则认为有长任务在跑，直接结束本次操作。 */
+    private static final int GATE_TIMEOUT_SECONDS = 30;
+
     private final PyObject connectionManager;
     private final PyObject fileBrowser;
     private final ExecutorService pool = Executors.newFixedThreadPool(POOL_SIZE);
+
+    /**
+     * 控制通道：只跑「取消传输」与「查询传输状态」这类短命令。
+     *
+     * 必须与业务线程池分离，否则传输占满线程池时取消命令会排在后面，
+     * 用户点了取消却发不出去，又退化成不可中断。
+     */
+    private final ExecutorService controlExecutor = Executors.newSingleThreadExecutor();
 
     /** SMB 连接不是线程安全的，同一时刻只允许一个传输/操作使用它。 */
     private final Semaphore connectionGate = new Semaphore(1, true);
@@ -56,12 +68,12 @@ public final class SmbRepository {
     public CompletableFuture<Result<String>> connect(final String ip, final String port,
                                                      final String user, final String password,
                                                      final String share) {
-        return submit(() -> ResponseParser.parse(
+        return submitGated(() -> ResponseParser.parse(
                 connectionManager.callAttr("connect", ip, port, user, password, share).toString()));
     }
 
     public CompletableFuture<Result<List<String>>> listShares() {
-        return submit(() -> {
+        return submitAny(() -> {
             String json = connectionManager.callAttr("get_available_shares_json").toString();
             List<String> shares = new ArrayList<>();
             JSONArray arr = new JSONArray(json);
@@ -76,15 +88,15 @@ public final class SmbRepository {
     }
 
     public CompletableFuture<Result<String>> setShare(final String share) {
-        return submit(() -> {
+        return submitAny(() -> {
             connectionManager.callAttr("set_current_share", share);
             return Result.ok(share);
         });
     }
 
-    /** 网络诊断：返回格式化后的诊断 JSON 文本。 */
+    /** 网络诊断：不碰 SMB 连接，因此不加闸门，传输期间也能跑。 */
     public CompletableFuture<Result<String>> diagnose(final String ip, final int port) {
-        return submit(() -> {
+        return submitAny(() -> {
             String json = connectionManager
                     .callAttr("run_network_diagnostics", ip, Integer.valueOf(port))
                     .toString();
@@ -93,7 +105,7 @@ public final class SmbRepository {
     }
 
     public CompletableFuture<Result<String>> disconnect() {
-        return submit(() -> {
+        return submitGated(() -> {
             connectionManager.callAttr("disconnect");
             fileBrowser.callAttr("clear_clipboard");
             return Result.ok("已断开");
@@ -121,7 +133,7 @@ public final class SmbRepository {
     // ------------------------------------------------------------------
 
     public CompletableFuture<Result<List<FileEntry>>> listDirectory(final String path) {
-        return submit(() -> {
+        return submitGated(() -> {
             fileBrowser.callAttr("load_path", path);
             String json = fileBrowser.callAttr("get_current_files_json").toString();
             return Result.ok(FileEntry.listFromJson(json));
@@ -130,7 +142,7 @@ public final class SmbRepository {
 
     /** @return 上级目录路径 */
     public CompletableFuture<Result<String>> navigateUp() {
-        return submit(() -> {
+        return submitGated(() -> {
             fileBrowser.callAttr("navigate_up");
             return Result.ok(fileBrowser.callAttr("get_current_path").toString());
         });
@@ -141,38 +153,39 @@ public final class SmbRepository {
     // ------------------------------------------------------------------
 
     public CompletableFuture<Result<String>> createDirectory(final String name) {
-        return submit(() -> ResponseParser.parse(
+        return submitGated(() -> ResponseParser.parse(
                 fileBrowser.callAttr("create_directory", name).toString()));
     }
 
     public CompletableFuture<Result<String>> rename(final String oldName, final String newName) {
-        return submit(() -> ResponseParser.parse(
+        return submitGated(() -> ResponseParser.parse(
                 fileBrowser.callAttr("rename_item", oldName, newName).toString()));
     }
 
     public CompletableFuture<Result<String>> remove(final String name, final boolean directory) {
-        return submit(() -> ResponseParser.parse(
+        return submitGated(() -> ResponseParser.parse(
                 fileBrowser.callAttr("delete_item", name, directory).toString()));
     }
 
+    /** 仅写入本地剪贴板状态，不碰连接。 */
     public CompletableFuture<Result<String>> copyToClipboard(final String name, final boolean directory) {
-        return submit(() -> ResponseParser.parse(
+        return submitAny(() -> ResponseParser.parse(
                 fileBrowser.callAttr("copy_to_clipboard", name, directory).toString()));
     }
 
     public CompletableFuture<Result<String>> cutToClipboard(final String name, final boolean directory) {
-        return submit(() -> ResponseParser.parse(
+        return submitAny(() -> ResponseParser.parse(
                 fileBrowser.callAttr("cut_to_clipboard", name, directory).toString()));
     }
 
     public CompletableFuture<Result<String>> paste() {
-        return submit(() -> ResponseParser.parse(
+        return submitGated(() -> ResponseParser.parse(
                 fileBrowser.callAttr("paste_from_clipboard").toString()));
     }
 
     /** @return 剪贴板信息，空对象表示剪贴板为空 */
     public CompletableFuture<Result<JSONObject>> clipboard() {
-        return submit(() -> {
+        return submitAny(() -> {
             String json = fileBrowser.callAttr("get_clipboard_info").toString();
             JSONObject obj = json == null || json.trim().isEmpty() ? new JSONObject() : new JSONObject(json);
             return Result.ok(obj);
@@ -180,7 +193,7 @@ public final class SmbRepository {
     }
 
     public CompletableFuture<Result<String>> clearClipboard() {
-        return submit(() -> {
+        return submitAny(() -> {
             fileBrowser.callAttr("clear_clipboard");
             return Result.ok("已清空");
         });
@@ -191,25 +204,30 @@ public final class SmbRepository {
     // ------------------------------------------------------------------
 
     public CompletableFuture<Result<TransferOutcome>> upload(final String name, final String localPath) {
-        return submit(() -> Result.ok(TransferOutcome.fromJson(
+        return submitGated(() -> Result.ok(TransferOutcome.fromJson(
                 fileBrowser.callAttr("upload_file", name, localPath).toString())));
     }
 
     public CompletableFuture<Result<TransferOutcome>> downloadResume(final String name, final String localPath,
                                                                      final long startOffset) {
-        return submit(() -> Result.ok(TransferOutcome.fromJson(
+        return submitGated(() -> Result.ok(TransferOutcome.fromJson(
                 fileBrowser.callAttr("download_file_resume", name, localPath,
                         Integer.valueOf((int) Math.max(0, startOffset))).toString())));
     }
 
-    /** 下发取消信号；返回是否确实取消了进行中的传输。 */
+    /**
+     * 下发取消信号；返回是否确实取消了进行中的传输。
+     *
+     * 走控制通道，不进闸门：传输持锁时也必须能 instantaneous 把取消送进去。
+     */
     public CompletableFuture<Result<Boolean>> cancelTransfer() {
-        return submit(() -> Result.ok(Boolean.valueOf(
+        return submitControl(() -> Result.ok(Boolean.valueOf(
                 connectionManager.callAttr("cancel_transfer").toBoolean())));
     }
 
+    /** 查询传输进度。同样走控制通道，不能被传输本身堵住。 */
     public CompletableFuture<Result<JSONObject>> transferState() {
-        return submit(() -> {
+        return submitControl(() -> {
             String json = connectionManager.callAttr("get_transfer_state_json").toString();
             return Result.ok(new JSONObject(json));
         });
@@ -220,7 +238,7 @@ public final class SmbRepository {
     // ------------------------------------------------------------------
 
     public CompletableFuture<Result<JSONObject>> savedConnections() {
-        return submit(() -> {
+        return submitAny(() -> {
             String json = connectionManager.callAttr("get_all_connections_json").toString();
             JSONObject obj = json == null || json.trim().isEmpty() ? new JSONObject() : new JSONObject(json);
             return Result.ok(obj);
@@ -228,12 +246,12 @@ public final class SmbRepository {
     }
 
     public CompletableFuture<Result<String>> saveConnection(final ConnectionInfo info) {
-        return submit(() -> ResponseParser.parse(
+        return submitAny(() -> ResponseParser.parse(
                 connectionManager.callAttr("save_connection_json", info.toJson().toString()).toString()));
     }
 
     public CompletableFuture<Result<String>> deleteConnection(final String name) {
-        return submit(() -> ResponseParser.parse(
+        return submitAny(() -> ResponseParser.parse(
                 connectionManager.callAttr("delete_connection", name).toString()));
     }
 
@@ -241,10 +259,50 @@ public final class SmbRepository {
     // 基础设施
     // ------------------------------------------------------------------
 
-    private <T> CompletableFuture<Result<T>> submit(final Callable<Result<T>> task) {
+    /** 需要独占 SMB 连接的操作：先抢闸门，抢不到直接结束。 */
+    private <T> CompletableFuture<Result<T>> submitGated(final Callable<Result<T>> task) {
         final CompletableFuture<Result<T>> future = new CompletableFuture<>();
         try {
             pool.execute(() -> {
+                boolean acquired = false;
+                try {
+                    acquired = connectionGate.tryAcquire(GATE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                if (!acquired) {
+                    future.complete(Result.err("另一个传输或操作正在进行中，请稍后重试"));
+                    return;
+                }
+                try {
+                    future.complete(task.call());
+                } catch (Exception e) {
+                    future.complete(Result.err(describe(e)));
+                } finally {
+                    connectionGate.release();
+                }
+            });
+        } catch (Exception e) {
+            future.complete(Result.err("任务提交失败: " + describe(e)));
+        }
+        return future;
+    }
+
+    /** 不碰连接、或必须绕过闸门的操作。 */
+    private <T> CompletableFuture<Result<T>> submitAny(final Callable<Result<T>> task) {
+        return submitTo(pool, task);
+    }
+
+    /** 控制命令：单线程串行，永不被闸门影响。 */
+    private <T> CompletableFuture<Result<T>> submitControl(final Callable<Result<T>> task) {
+        return submitTo(controlExecutor, task);
+    }
+
+    private <T> CompletableFuture<Result<T>> submitTo(final ExecutorService executor,
+                                                      final Callable<Result<T>> task) {
+        final CompletableFuture<Result<T>> future = new CompletableFuture<>();
+        try {
+            executor.execute(() -> {
                 try {
                     future.complete(task.call());
                 } catch (Exception e) {
@@ -257,22 +315,9 @@ public final class SmbRepository {
         return future;
     }
 
-    /** 连接级互斥：传输、列举等操作串行执行。 */
-    public boolean acquireConnection(int timeoutSeconds) {
-        try {
-            return connectionGate.tryAcquire(timeoutSeconds, TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        }
-    }
-
-    public void releaseConnection() {
-        connectionGate.release();
-    }
-
     public void shutdown() {
         pool.shutdownNow();
+        controlExecutor.shutdownNow();
     }
 
     private static String describe(Exception e) {

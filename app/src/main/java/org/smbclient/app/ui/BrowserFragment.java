@@ -881,9 +881,12 @@ public class BrowserFragment extends Fragment {
             binding.btnCancelTransfer.setEnabled(true);
             binding.tvTransferProgress.setText(message);
             binding.progressBarTransfer.setProgress(0);
+            // 传输期间禁用会再次争抢 SMB 连接的操作，避免静默排队或直接报错
+            setActionsEnabled(false);
             startProgressPolling();
         } else {
             stopProgressPolling();
+            setActionsEnabled(true);
         }
     }
 
@@ -896,6 +899,29 @@ public class BrowserFragment extends Fragment {
         binding.layoutTransfer.setVisibility(View.GONE);
         binding.btnCancelTransfer.setEnabled(true);
         binding.progressBarTransfer.setProgress(0);
+        setActionsEnabled(true);
+        // 传输结束后剪贴板状态可能已变化，重新同步粘贴按钮
+        refreshClipboard();
+    }
+
+    /** 传输中禁用冲突按钮；传输结束再恢复。 */
+    private void setActionsEnabled(boolean enabled) {
+        if (binding == null) {
+            return;
+        }
+        binding.btnUp.setEnabled(enabled);
+        binding.btnRefresh.setEnabled(enabled);
+        binding.btnNewDir.setEnabled(enabled);
+        binding.btnUpload.setEnabled(enabled);
+        binding.btnHome.setEnabled(enabled);
+        binding.btnDisconnect.setEnabled(enabled);
+        if (enabled) {
+            updateNavButtons();
+        } else {
+            binding.btnBack.setEnabled(false);
+            binding.btnForward.setEnabled(false);
+            binding.btnPaste.setEnabled(false);
+        }
     }
 
     private void startProgressPolling() {

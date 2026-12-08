@@ -27,7 +27,7 @@
 
 | ID | 标题 | 位置 | 状态 |
 |---|---|---|---|
-| P2-01 | `socket.time.time()` 死代码；`ping_host` 与 `check_port` 重复 | `network_diagnostics.py` | TODO（Phase 3 T3.5） |
+| P2-01 | `socket.time.time()` 死代码；`ping_host` 与 `check_port` 重复 | 合并为 `_probe_tcp`，一次诊断只建连一次 | **DONE**（Phase 3） |
 | P2-02 | 列表行背景/文字颜色写死，绕过主题 | 行布局改 `item_file.xml` + `@color/surface` | **DONE**（Phase 2） |
 | P2-03 | `updateClipboardUI()` 在主线程同步 `callAttr` | 改走 `SmbRepository.clipboard()` 异步回调 | **DONE**（Phase 2） |
 | P2-04 | `onBackPressed()` 已废弃，未适配预测性返回 | 改 `getOnBackPressedDispatcher()` | **DONE**（Phase 2） |
@@ -35,7 +35,7 @@
 | P2-06 | MIME 表手工维护 25 个后缀 | 改 `MimeTypes`（系统 `MimeTypeMap`） | **DONE**（Phase 2） |
 | P2-07 | SAF 临时名正则把中文全变下划线 | 改 `BrowserFragment.sanitize()`，只替换非法字符 | **DONE**（Phase 2） |
 | P2-08 | 目录状态在 Java 与 Python 双份维护，存在不同步窗口 | 新增 `SessionState` 作为 Java 侧单一来源 | **DONE**（Phase 2） |
-| P2-09 | `_lock` 串行化但 UI 不区分「加载中/传输中」，并发静默排队 | `SmbRepository.connectionGate` | TODO（Phase 3 T3.6） |
+| P2-09 | `_lock` 串行化但 UI 不区分「加载中/传输中」，并发静默排队 | `SmbRepository` 闸门 + 控制通道，传输中禁用冲突按钮 | **DONE**（Phase 3） |
 
 ---
 
@@ -45,7 +45,7 @@
 |---|---|---|
 | `Failed to compile to .pyc format: buildPython version 3.12.10 is incompatible` | 构建机 Python 3.12 ≠ 运行期 3.8，Chaquopy 跳过预编译 | 可接受（首次启动略慢）；或改用 Python 3.8 作 `BUILD_PYTHON` |
 | `Building wheel for pysmb failed: [WinError 5] ...\chaquopy` | 构建机本地缓存目录无写权限，回退到 setup.py install | 可忽略，安装仍成功 |
-| `android.defaults.buildfeatures.buildconfig` 已弃用 | `gradle.properties` 旧开关 | Phase 2 迁移到 `android.buildFeatures.buildConfig` |
+| `android.defaults.buildfeatures.buildconfig` 已弃用 | `gradle.properties` 旧开关 | **已解决**（Phase 3，改为 `android.buildFeatures.buildConfig = true`） |
 
 ---
 
@@ -53,8 +53,8 @@
 
 - Phase 0：3 / 3 完成（T0.1 可移植构建、T0.2 文档修正、T0.3 基线归档）
 - Phase 1：4 / 4 完成（T1.1 可中断下载、T1.2 流式上传+进度、T1.3 权限最小化、T1.4 加密不丢数据）
-- 测试基建（Python）：`tests/python/` 共 57 项 pytest 用例，`python -m pytest tests/python` 全部通过
+- 测试基建（Python）：`tests/python/` 共 66 项 pytest 用例，`python -m pytest tests/python` 全部通过
 - Phase 2：5 / 5 完成（T2.1 ViewBinding+layout、T2.2 Repository+统一契约、T2.3 Fragment 化、T2.4 状态单源、T2.5 记录 JSON 化）
 - 测试基建（Java）：`app/src/test/` 共 52 项 JUnit 用例，`gradlew testDebugUnitTest` 全部通过
-- Phase 3：0 / 6
+- Phase 3：6 / 6 完成（T3.1 主题化、T3.2 MimeTypeMap、T3.3 主线程零 callAttr、T3.4 Back 适配、T3.5 诊断去重、T3.6 并发闸门）
 - Phase 4：0 / 4
