@@ -21,4 +21,9 @@
     <color name="button_secondary">#757575</color>
     <color name="edittext_background">#F5F5F5</color>
     <color name="edittext_focused">#1976D2</color>
+
+    <!-- 列表项与表面颜色：供深色模式覆盖，避免涜代码里写死白底黑字 -->
+    <color name="surface">#FFFFFF</color>
+    <color name="on_surface">#212121</color>
+    <color name="on_surface_secondary">#757575</color>
 </resources>

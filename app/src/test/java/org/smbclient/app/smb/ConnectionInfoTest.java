@@ -1,0 +1,55 @@
+package org.smbclient.app.smb;
+
+import static org.junit.Assert.assertEquals;
+
+import org.json.JSONObject;
+import org.junit.Test;
+
+/** 保存的连接配置单测。 */
+public class ConnectionInfoTest {
+
+    @Test
+    public void defaultsPortTo445() throws Exception {
+        ConnectionInfo info = ConnectionInfo.fromJson("nas", new JSONObject("{\"server_ip\":\"1.2.3.4\"}"));
+        assertEquals("445", info.port);
+        assertEquals("1.2.3.4", info.serverIp);
+        assertEquals("nas", info.name);
+    }
+
+    @Test
+    public void parsesAllFields() throws Exception {
+        ConnectionInfo info = ConnectionInfo.fromJson("nas", new JSONObject("{"
+                + "\"server_ip\":\"192.168.1.10\",\"port\":\"1445\",\"username\":\"u\","
+                + "\"password\":\"p\",\"share_name\":\"pub\"}"));
+        assertEquals("192.168.1.10", info.serverIp);
+        assertEquals("1445", info.port);
+        assertEquals("u", info.username);
+        assertEquals("p", info.password);
+        assertEquals("pub", info.shareName);
+    }
+
+    @Test
+    public void nullJsonDegradesGracefully() {
+        ConnectionInfo info = ConnectionInfo.fromJson(null, null);
+        assertEquals("", info.name);
+        assertEquals("445", info.port);
+        assertEquals("", info.serverIp);
+    }
+
+    @Test
+    public void toJsonRoundTrips() {
+        ConnectionInfo original = new ConnectionInfo("nas", "1.2.3.4", "445", "u", "p", "pub");
+        ConnectionInfo restored = ConnectionInfo.fromJson("nas", original.toJson());
+        assertEquals(original.serverIp, restored.serverIp);
+        assertEquals(original.port, restored.port);
+        assertEquals(original.username, restored.username);
+        assertEquals(original.password, restored.password);
+        assertEquals(original.shareName, restored.shareName);
+    }
+
+    @Test
+    public void emptyPortFallsBackTo445() {
+        ConnectionInfo info = new ConnectionInfo("n", "ip", "", "u", "p", "s");
+        assertEquals("445", info.port);
+    }
+}

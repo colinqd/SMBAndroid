@@ -16,10 +16,10 @@
 
 | ID | 标题 | 位置 | 状态 |
 |---|---|---|---|
-| P1-01 | 单 Activity 1948 行 + 纯代码 UI，`setupUI()` 237 行 | `MainActivity.java:230` | TODO |
-| P1-02 | 零测试（`test`/`androidTest` 源集为空） | `app/src/` | TODO |
-| P1-03 | 约 15 处裸 `new Thread`，无线程池与生命周期约束 | `MainActivity.java` 全文 | TODO |
-| P1-04 | 跨语言契约用 JSON 字符串且 `[bool,msg]` / `{success..}` 两种格式混用 | `connection.py` 全部方法 | TODO |
+| P1-01 | 单 Activity 1948 行 + 纯代码 UI，`setupUI()` 237 行 | `MainActivity.java` 已瘦身至约 150 行，UI 拆入 3 个 Fragment + 5 个 layout | **DONE**（Phase 2） |
+| P1-02 | 零测试（`test`/`androidTest` 源集为空） | 新增 `tests/python/`（57 项）与 `app/src/test/`（52 项） | **DONE**（Phase 1 + 2） |
+| P1-03 | 约 15 处裸 `new Thread`，无线程池与生命周期约束 | `SmbRepository` 固定 4 线程池 + Fragment 生命周期守卫 | **DONE**（Phase 2） |
+| P1-04 | 跨语言契约用 JSON 字符串且 `[bool,msg]` / `{success..}` 两种格式混用 | 新增 `ResponseParser` 统一为 `Result<T>` | **DONE**（Phase 2，Java 侧已归一，Python 侧保留双格式兼容） |
 | P1-05 | 构建不可移植：`buildPython` 写死本机路径 | ~~`app/build.gradle:24`~~ | **DONE**（Phase 0，改为 BUILD_PYTHON/local.properties/PATH 三级解析） |
 | P1-06 | `ANDROID_STUDIO_GUIDE.md` 声称 JDK 8/11，与 AGP 8.13 实际要求不符 | `ANDROID_STUDIO_GUIDE.md:47` | **DONE**（Phase 0，改为 JDK 17 并补 BUILD_PYTHON 说明） |
 
@@ -27,15 +27,15 @@
 
 | ID | 标题 | 位置 | 状态 |
 |---|---|---|---|
-| P2-01 | `socket.time.time()` 死代码；`ping_host` 与 `check_port` 重复 | `network_diagnostics.py:15` | TODO |
-| P2-02 | 列表行背景/文字颜色写死，绕过主题 | `FileListAdapter.java:58,75` | TODO |
-| P2-03 | `updateClipboardUI()` 在主线程同步 `callAttr` | `MainActivity.java:1610` | TODO |
-| P2-04 | `onBackPressed()` 已废弃，未适配预测性返回 | `MainActivity.java:1733` | TODO |
-| P2-05 | 断点记录用 `ObjectInputStream`，无版本号 | `MainActivity.java:1695` | TODO |
-| P2-06 | MIME 表手工维护 25 个后缀 | `MainActivity.java:1418` | TODO |
-| P2-07 | SAF 临时名正则把中文全变下划线 | `MainActivity.java:1783` | TODO |
-| P2-08 | 目录状态在 Java 与 Python 双份维护，存在不同步窗口 | `MainActivity.java` + `file_browser.py` | TODO |
-| P2-09 | `_lock` 串行化但 UI 不区分「加载中/传输中」，并发静默排队 | `connection.py:19` | TODO |
+| P2-01 | `socket.time.time()` 死代码；`ping_host` 与 `check_port` 重复 | `network_diagnostics.py` | TODO（Phase 3 T3.5） |
+| P2-02 | 列表行背景/文字颜色写死，绕过主题 | 行布局改 `item_file.xml` + `@color/surface` | **DONE**（Phase 2） |
+| P2-03 | `updateClipboardUI()` 在主线程同步 `callAttr` | 改走 `SmbRepository.clipboard()` 异步回调 | **DONE**（Phase 2） |
+| P2-04 | `onBackPressed()` 已废弃，未适配预测性返回 | 改 `getOnBackPressedDispatcher()` | **DONE**（Phase 2） |
+| P2-05 | 断点记录用 `ObjectInputStream`，无版本号 | 改 `TransferRecordStore`（JSON + version=2） | **DONE**（Phase 2） |
+| P2-06 | MIME 表手工维护 25 个后缀 | 改 `MimeTypes`（系统 `MimeTypeMap`） | **DONE**（Phase 2） |
+| P2-07 | SAF 临时名正则把中文全变下划线 | 改 `BrowserFragment.sanitize()`，只替换非法字符 | **DONE**（Phase 2） |
+| P2-08 | 目录状态在 Java 与 Python 双份维护，存在不同步窗口 | 新增 `SessionState` 作为 Java 侧单一来源 | **DONE**（Phase 2） |
+| P2-09 | `_lock` 串行化但 UI 不区分「加载中/传输中」，并发静默排队 | `SmbRepository.connectionGate` | TODO（Phase 3 T3.6） |
 
 ---
 
@@ -53,7 +53,8 @@
 
 - Phase 0：3 / 3 完成（T0.1 可移植构建、T0.2 文档修正、T0.3 基线归档）
 - Phase 1：4 / 4 完成（T1.1 可中断下载、T1.2 流式上传+进度、T1.3 权限最小化、T1.4 加密不丢数据）
-- 测试基建：`tests/python/` 共 57 项 pytest 用例，`python -m pytest tests/python` 全部通过
-- Phase 2：0 / 5
+- 测试基建（Python）：`tests/python/` 共 57 项 pytest 用例，`python -m pytest tests/python` 全部通过
+- Phase 2：5 / 5 完成（T2.1 ViewBinding+layout、T2.2 Repository+统一契约、T2.3 Fragment 化、T2.4 状态单源、T2.5 记录 JSON 化）
+- 测试基建（Java）：`app/src/test/` 共 52 项 JUnit 用例，`gradlew testDebugUnitTest` 全部通过
 - Phase 3：0 / 6
 - Phase 4：0 / 4
