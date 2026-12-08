@@ -23,3 +23,11 @@ __pycache__/
 *.pyc
 patch_*.py
 .commit_msg.txt
+
+# 设备侧备份与真机产物：含真实服务器地址、账号与加密密码，禁止入库
+.backup_device/
+
+# 本地临时验证产物（截图、UI dump、根目录图标源文件）
+/*.png
+ui_*.xml
+commit_msg.tmp

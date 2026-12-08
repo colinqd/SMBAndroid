@@ -4,12 +4,17 @@
 
 ## 功能
 
-- **连接管理**：IP / 端口 / 账号 / 共享名；连接前自动做网段判定与 445 端口探测；连接配置可保存、加载、删除
+- **启动解锁**：冷启动必须先输入用户名与密码，首次使用时引导设置；解锁状态只在 Activity 重建（如旋转）时保留，进程重启后必须重新解锁
+- **设置页**：修改解锁用户名与密码，需先校验当前密码；改完立即重新上锁，让用户用新凭据走一次真实解锁流程
+- **连接管理**：IP / 端口 / 账号 / 共享名；连接前自动做网段判定与 445 端口探测，诊断结果以逐行中文呈现（而非原始 JSON）；连接配置可保存、加载、删除
 - **浏览与导航**：目录优先排序、大小与修改时间；后退 / 前进 / 上级 / 主页；左右滑手势；返回键逐级降级
 - **文件操作**：新建目录、重命名、删除、复制 / 剪切 / 粘贴（应用内剪贴板，禁止跨共享）
 - **上传**：流式上传，实时进度，可中途取消
 - **下载**：断点续传（暂停 / 继续 / 删除记录）；支持应用私有目录或 SAF 自选目录；下载后可交给系统应用打开
-- **安全**：密码经 Android Keystore + AES-256-GCM 加密后落盘；加密不可用时保留明文而不是写坏数据
+- **安全**：
+  - 服务器密码经 Android Keystore + AES-256-GCM 加密后落盘；加密不可用时保留明文而不是写坏数据
+  - 密钥失效（如换机、卸载重装）时，解密失败的连接会在 UI 侧留空并提示重新输入，绝不把密文回填到密码框
+  - 应用解锁密码用 PBKDF2-HMAC-SHA256（120000 次迭代、16 字节随机盐、256 bit）存哈希，不落明文、不可逆
 
 ## 环境要求
 
@@ -46,7 +51,7 @@ $env:BUILD_PYTHON="C:\Users\<你>\AppData\Local\Programs\Python\Python312\python
 python -m pip install -r tests/python/requirements.txt
 python -m pytest tests/python -q
 
-# L2 Java 单测（52 项）
+# L2 Java 单测（76 项）
 .\gradlew.bat testDebugUnitTest
 
 # L3 仪器测试编译校验（实跑需 arm64 设备）
@@ -62,18 +67,24 @@ CI：`.github/workflows/android.yml`，每次 push / PR 自动跑上述 L1 + L2 
 
 ```
 app/src/main/java/org/smbclient/app/
-  MainActivity.java          宿主：Python 初始化、权限、页面切换、返回键
+  MainActivity.java          宿主：Python 初始化、权限、页面切换、返回键、解锁闸门
   FileListAdapter.java       文件列表适配器（ViewBinding 行布局）
   CryptoHelper.java          Android Keystore + AES-256-GCM
+  security/                  应用自有登录凭据
+    PasswordHasher.java        PBKDF2-HMAC-SHA256 哈希 / 校验 / 输入规则
+    AppCredentialsStore.java   只存盐与哈希的 SharedPreferences 封装
   smb/                       业务层（UI 零跨语言调用）
     SmbRepository.java         收发所有 callAttr，线程池 + 连接闸门
     ResponseParser.java        新旧 JSON 响应归一为 Result
     SessionState.java          目录 / 前进后退栈的单一来源
     TransferRecordStore.java   断点记录（JSON + version）
+    DiagnosticsFormatter.java  诊断 JSON -> 逐行中文，纯函数便于单测
   ui/
-    ConnectionFragment.java    连接页
+    LockFragment.java          解锁 / 首次设置页
+    ConnectionFragment.java    连接页（含设置入口与诊断展示）
     BrowserFragment.java       浏览页（含传输）
     SharesFragment.java        共享列表页
+    SettingsFragment.java      设置页（改用户名 / 密码）
 app/src/main/python/
   connection.py              SMB 连接 + 文件操作 + 可取消分块传输
   file_browser.py            目录状态、剪贴板、路径拼接
@@ -84,6 +95,10 @@ app/src/main/python/
 ## 权限
 
 只申请 `INTERNET` 与 `ACCESS_NETWORK_STATE`。文件读写全部通过 SAF 或应用私有目录完成，不申请任何存储权限。
+
+## 仓库卫生
+
+以下内容不进入版本库（见 `.gitignore`）：`local.properties`、`keystore` / 签名材料、`.backup_device/`（真机导出的服务器配置与传输记录）、调试截图与 `uiautomator` 导出、临时提交信息文件。提交前请用 `git check-ignore -v <path>` 复核。
 
 ## 文档
 

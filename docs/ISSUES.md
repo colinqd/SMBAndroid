@@ -11,6 +11,7 @@
 | P0-02 | 上传无进度且整文件缓存在 cacheDir（双倍磁盘） | `connection.py:548` 流式 + 300ms 进度轮询 | **DONE** | T-02 |
 | P0-03 | `MANAGE_EXTERNAL_STORAGE` / `requestLegacyExternalStorage` 与业务无关 | `AndroidManifest.xml` 已移除 | **DONE** | aapt2 实测仅 INTERNET/ACCESS_NETWORK_STATE |
 | P0-04 | 加密失败静默降级会永久丢密码 | `settings.py` + `CryptoHelper.java` 改抛异常 | **DONE** | pytest `test_settings_crypto.py` 18 项 |
+| P0-05 | 密钥失效后解密失败，`ConnectionInfo` 把 48 字符密文当密码回填到输入框，用户无从判断、重连必失败 | `ConnectionInfo.java` 新增 `passwordDecryptFailed` + `usablePassword()`；`ConnectionFragment` 置空并提示 | **DONE**（v2.2） | `ConnectionInfoTest` 新增 3 项 + 真机验证密码框为空 |
 
 ## P1 — 架构与可维护性
 
@@ -36,6 +37,15 @@
 | P2-07 | SAF 临时名正则把中文全变下划线 | 改 `BrowserFragment.sanitize()`，只替换非法字符 | **DONE**（Phase 2） |
 | P2-08 | 目录状态在 Java 与 Python 双份维护，存在不同步窗口 | 新增 `SessionState` 作为 Java 侧单一来源 | **DONE**（Phase 2） |
 | P2-09 | `_lock` 串行化但 UI 不区分「加载中/传输中」，并发静默排队 | `SmbRepository` 闸门 + 控制通道，传输中禁用冲突按钮 | **DONE**（Phase 3） |
+| P2-10 | 网络诊断弹窗直接展示 Python 返回的原始 JSON，用户不可读；对域名目标误报「IP 地址格式无效」 | 新增 `DiagnosticsFormatter`（纯函数）+ `DiagnosticsFormatterTest` 10 项 | **DONE**（v2.2） |
+
+## P3 — 本轮新增（v2.2）
+
+| ID | 标题 | 位置 | 状态 | 验收依据 |
+|---|---|---|---|---|
+| F-01 | 启动软件无任何访问控制，拿到手机即可直接操作所有已保存的服务器 | `MainActivity` 解锁闸门 + `LockFragment` + `security/` 包 | **DONE** | `PasswordHasherTest` 11 项 + 真机冷启动拦截验证 |
+| F-02 | 解锁凭据无法修改，改密码只能清数据 | `SettingsFragment`（连接页「设置」入口） | **DONE** | 真机：admin/abcd1234 -> 设置页改 colin/newpass123 -> 自动上锁 -> 新密码解锁成功 |
+| S-01 | `servers.json` 中的真实服务器地址、账号、加密密码曾随设备备份落到工作区，有入库风险 | `.gitignore` 追加 `.backup_device/` / `/*.png` / `ui_*.xml` / `commit_msg.tmp` | **DONE** | `git check-ignore -v` 逐条确认；`git grep` 确认源码无真实凭据 |
 
 ---
 
@@ -55,14 +65,15 @@
 - Phase 1：4 / 4 完成（T1.1 可中断下载、T1.2 流式上传+进度、T1.3 权限最小化、T1.4 加密不丢数据）
 - 测试基建（Python）：`tests/python/` 共 66 项 pytest 用例，`python -m pytest tests/python` 全部通过
 - Phase 2：5 / 5 完成（T2.1 ViewBinding+layout、T2.2 Repository+统一契约、T2.3 Fragment 化、T2.4 状态单源、T2.5 记录 JSON 化）
-- 测试基建（Java）：`app/src/test/` 共 52 项 JUnit 用例，`gradlew testDebugUnitTest` 全部通过
+- 测试基建（Java）：`app/src/test/` 共 76 项 JUnit 用例，`gradlew testDebugUnitTest` 全部通过
 - Phase 3：6 / 6 完成（T3.1 主题化、T3.2 MimeTypeMap、T3.3 主线程零 callAttr、T3.4 Back 适配、T3.5 诊断去重、T3.6 并发闸门）
 - Phase 4：4 / 4 完成（T4.1 测试源集、T4.2 Python 66 项、T4.3 Java 52 项、T4.4 GitHub Actions CI）
-- 仪器测试：`app/src/androidTest/` 2 项首屏冒烟用例，已通过 `assembleDebugAndroidTest` 编译校验
+- v2.2：4 / 4 完成（诊断结果可读化、密码解密失败修复、敏感文件不入库、启动解锁 + 设置页改账号）；门禁 `clean assembleDebug testDebugUnitTest assembleDebugAndroidTest` 一次通过，Java 76 项 / Python 66 项全绿
+- 仪器测试：`app/src/androidTest/` 3 项锁屏冒烟用例，已通过 `assembleDebugAndroidTest` 编译校验
 
 ## 残留事项
 
 - 仪器测试需 arm64 设备/模拟器才能实际运行（APK 无 x86_64 ABI）
 - T-03/T-07 等真机手工用例见 `docs/TESTPLAN.md` 第 8.4 节
 - `android.enableJetifier` / `android.nonTransitiveRClass` 属历史开关，迁移到 AGP 9 前需重新评估
-- Phase 4：0 / 4
+- `ConnectionScreenSmokeTest` 中的测试密码为固定假值夹具，不涉及真实凭据；后续可抽为常量集中管理

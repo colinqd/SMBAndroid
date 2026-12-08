@@ -18,6 +18,7 @@ import org.json.JSONObject;
 import org.smbclient.app.MainActivity;
 import org.smbclient.app.databinding.FragmentConnectionBinding;
 import org.smbclient.app.smb.ConnectionInfo;
+import org.smbclient.app.smb.DiagnosticsFormatter;
 import org.smbclient.app.smb.SmbRepository;
 
 import java.util.ArrayList;
@@ -51,6 +52,7 @@ public class ConnectionFragment extends Fragment {
         binding.btnSaveConn.setOnClickListener(v -> saveConnection());
         binding.btnLoadConn.setOnClickListener(v -> loadConnections(true));
         binding.btnDeleteConn.setOnClickListener(v -> deleteConnection());
+        binding.btnSettings.setOnClickListener(v -> host.showSettings());
 
         spinnerAdapter = new ArrayAdapter<>(requireContext(),
                 android.R.layout.simple_spinner_item, connectionNames);
@@ -152,7 +154,7 @@ public class ConnectionFragment extends Fragment {
             }
             new AlertDialog.Builder(requireContext())
                     .setTitle("网络诊断")
-                    .setMessage(result.data())
+                    .setMessage(DiagnosticsFormatter.format(result.data(), ip + ":" + port))
                     .setPositiveButton("关闭", null)
                     .show();
         }));
@@ -294,8 +296,11 @@ public class ConnectionFragment extends Fragment {
         binding.etServerIp.setText(info.serverIp);
         binding.etPort.setText(info.port);
         binding.etUsername.setText(info.username);
-        binding.etPassword.setText(info.password);
+        binding.etPassword.setText(info.usablePassword());
         binding.etShareName.setText(info.shareName);
+        if (info.passwordDecryptFailed) {
+            host.toast("该连接的密码已失效，请重新输入");
+        }
     }
 
     // ------------------------------------------------------------------

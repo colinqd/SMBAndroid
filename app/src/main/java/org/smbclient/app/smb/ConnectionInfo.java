@@ -12,14 +12,29 @@ public final class ConnectionInfo {
     public final String password;
     public final String shareName;
 
+    /**
+     * 该连接的密码在读取时解密失败（例如卸载重装导致 Keystore 密钥被销毁）。
+     *
+     * Python 侧解密失败时不会把密码清空，而是原样保留密文并置上
+     * password_decrypt_failed 标记。UI 必须消费该标记：把输入框留空并提示
+     * 用户重新输入，否则用户看到的是一串密文（48 个圆点），既无法使用也无法辨认。
+     */
+    public final boolean passwordDecryptFailed;
+
     public ConnectionInfo(String name, String serverIp, String port, String username,
                           String password, String shareName) {
+        this(name, serverIp, port, username, password, shareName, false);
+    }
+
+    public ConnectionInfo(String name, String serverIp, String port, String username,
+                          String password, String shareName, boolean passwordDecryptFailed) {
         this.name = nullToEmpty(name);
         this.serverIp = nullToEmpty(serverIp);
         this.port = nullToEmpty(port).isEmpty() ? "445" : port;
         this.username = nullToEmpty(username);
         this.password = nullToEmpty(password);
         this.shareName = nullToEmpty(shareName);
+        this.passwordDecryptFailed = passwordDecryptFailed;
     }
 
     public static ConnectionInfo fromJson(String name, JSONObject obj) {
@@ -30,7 +45,13 @@ public final class ConnectionInfo {
                 o.optString("port", "445"),
                 o.optString("username", ""),
                 o.optString("password", ""),
-                o.optString("share_name", ""));
+                o.optString("share_name", ""),
+                o.optBoolean("password_decrypt_failed", false));
+    }
+
+    /** 可直接回填到密码框的明文：解密失败时必须为空，绝不回填密文。 */
+    public String usablePassword() {
+        return passwordDecryptFailed ? "" : password;
     }
 
     /** 构造传给 Python 的保存载荷。 */

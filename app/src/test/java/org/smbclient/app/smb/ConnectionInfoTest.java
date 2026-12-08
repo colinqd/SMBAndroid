@@ -1,6 +1,8 @@
 package org.smbclient.app.smb;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.json.JSONObject;
 import org.junit.Test;
@@ -51,5 +53,30 @@ public class ConnectionInfoTest {
     public void emptyPortFallsBackTo445() {
         ConnectionInfo info = new ConnectionInfo("n", "ip", "", "u", "p", "s");
         assertEquals("445", info.port);
+    }
+
+    @Test
+    public void decryptFailureFlagIsReadFromJson() throws Exception {
+        ConnectionInfo info = ConnectionInfo.fromJson("nas", new JSONObject("{"
+                + "\"server_ip\":\"1.2.3.4\",\"password\":\"enc:v1:AAAA\","
+                + "\"password_decrypt_failed\":true}"));
+        assertTrue(info.passwordDecryptFailed);
+    }
+
+    @Test
+    public void decryptFailureYieldsEmptyUsablePassword() throws Exception {
+        ConnectionInfo info = ConnectionInfo.fromJson("nas", new JSONObject("{"
+                + "\"server_ip\":\"1.2.3.4\",\"password\":\"enc:v1:AAAA\","
+                + "\"password_decrypt_failed\":true}"));
+        // 绝不能把密文回填到密码框
+        assertEquals("", info.usablePassword());
+    }
+
+    @Test
+    public void normalConnectionKeepsPassword() throws Exception {
+        ConnectionInfo info = ConnectionInfo.fromJson("nas", new JSONObject("{"
+                + "\"server_ip\":\"1.2.3.4\",\"password\":\"secret\"}"));
+        assertFalse(info.passwordDecryptFailed);
+        assertEquals("secret", info.usablePassword());
     }
 }
