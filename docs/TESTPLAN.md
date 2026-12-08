@@ -219,3 +219,59 @@ docker run -d --name smbtest -p 445:445 \
 - T-07（下载取消与续传偏移正确）
 - S-05（权限最小化）
 - S-01 在 Keystore 异常场景下（需 mock）
+
+
+---
+
+## 8. 已落地的测试基建（Phase 4）
+
+### 8.1 目录与命令
+
+| 层 | 位置 | 命令 | 当前规模 |
+|---|---|---|---|
+| L1 Python 单测 | 	ests/python/ | python -m pip install -r tests/python/requirements.txt 然后 python -m pytest tests/python -q | 66 项 |
+| L2 Java 单测 | pp/src/test/java/ | gradlew testDebugUnitTest | 52 项 |
+| L3 仪器测试 | pp/src/androidTest/java/ | gradlew assembleDebugAndroidTest（仅编译）/ connectedDebugAndroidTest（需设备） | 2 项 |
+| 构建门禁 | — | gradlew clean assembleDebug testDebugUnitTest | — |
+
+Windows 下执行前需要设置 BUILD_PYTHON（或写在 local.properties）：
+
+`powershell
+.\gradlew.bat clean assembleDebug testDebugUnitTest
+`
+
+### 8.2 已覆盖的回归点
+
+| 用例 | 层 | 守护的问题 |
+|---|---|---|
+| 	est_transfer.py（11 项） | L1 | 取消在块边界生效、已写字节保留、进度累加（P0-01） |
+| 	est_settings_crypto.py（18 项） | L1 | 加密失败不丢密码、解密失败不回空串、前缀协议（P0-04） |
+| 	est_diagnostics.py（19 项） | L1 | 一次诊断只建连一次、同/跨网段分支（P2-01） |
+| 	est_file_browser.py（22 项） | L1 | 排序、剪贴板约束、跨共享拒绝 |
+| TransferKeysTest（7 项） | L2 | 续传键无双斜杠 |
+| TransferRecordStoreTest（8 项） | L2 | 记录 JSON 化后可增字段（P2-05） |
+| ResponseParserTest（11 项） | L2 | 新旧两种响应格式归一（P1-04） |
+| SessionStateTest（10 项） | L2 | 标题/列表/返回栈永不错位（P2-08） |
+| ConnectionScreenSmokeTest（2 项） | L3 | 启动不崩、首屏是连接页 |
+
+### 8.3 CI
+
+.github/workflows/android.yml（push / PR / 手动触发）：
+
+1. JDK 17 + Python 3.8（Chaquopy 构建期需要，3.8 才能正常编译 .pyc）
+2. python -m pytest tests/python -q → L1
+3. gradle assembleDebug testDebugUnitTest → 构建 + L2
+4. gradle assembleDebugAndroidTest → L3 可编译校验（不在 CI 跑真机）
+5. 上传 	est-reports 与 pp-debug.apk
+
+> 注意：工程内只有 gradlew.bat（无 unix gradlew），因此 CI 用
+> gradle/actions/setup-gradle 安装 8.13 后直接调 gradle。
+
+### 8.4 仍需真机手工执行的部分
+
+下列用例依赖真实 SMB 服务端与设备，未纳入自动化，按第 2 节环境手工回归：
+
+- T-03 / T-07（500 MB 下载取消与续传 SHA256 比对）
+- C-01 ~ C-10（真实连接、错误密码、跨网段诊断）
+- F-01 ~ F-07（服务端侧的重命名/删除/跨共享）
+- T-08 / T-09（SAF 目录写入与同名覆盖）

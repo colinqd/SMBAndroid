@@ -57,4 +57,12 @@
 - Phase 2：5 / 5 完成（T2.1 ViewBinding+layout、T2.2 Repository+统一契约、T2.3 Fragment 化、T2.4 状态单源、T2.5 记录 JSON 化）
 - 测试基建（Java）：`app/src/test/` 共 52 项 JUnit 用例，`gradlew testDebugUnitTest` 全部通过
 - Phase 3：6 / 6 完成（T3.1 主题化、T3.2 MimeTypeMap、T3.3 主线程零 callAttr、T3.4 Back 适配、T3.5 诊断去重、T3.6 并发闸门）
+- Phase 4：4 / 4 完成（T4.1 测试源集、T4.2 Python 66 项、T4.3 Java 52 项、T4.4 GitHub Actions CI）
+- 仪器测试：`app/src/androidTest/` 2 项首屏冒烟用例，已通过 `assembleDebugAndroidTest` 编译校验
+
+## 残留事项
+
+- 仪器测试需 arm64 设备/模拟器才能实际运行（APK 无 x86_64 ABI）
+- T-03/T-07 等真机手工用例见 `docs/TESTPLAN.md` 第 8.4 节
+- `android.enableJetifier` / `android.nonTransitiveRClass` 属历史开关，迁移到 AGP 9 前需重新评估
 - Phase 4：0 / 4

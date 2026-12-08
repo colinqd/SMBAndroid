@@ -1,0 +1,73 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: 构建与单测
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      # AGP 8.13 强制要求 JDK 17
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Chaquopy 构建期需要本地 Python；固定 3.8 是为了能正常编译成 .pyc
+      - name: 安装构建用 Python 3.8
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8'
+
+      - name: 安装 Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Python 单元测试（L1）
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r tests/python/requirements.txt
+          python -m pytest tests/python -q
+
+      - name: 构建 APK + Java 单元测试（L2）
+        env:
+          BUILD_PYTHON: python
+        run: gradle assembleDebug testDebugUnitTest --no-daemon --console=plain
+
+      - name: 编译仪器测试（不运行，仅验证可编译）
+        env:
+          BUILD_PYTHON: python
+        run: gradle assembleDebugAndroidTest --no-daemon --console=plain
+
+      - name: 上传测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            app/build/reports/tests/**
+            app/build/test-results/**
+          if-no-files-found: warn
+
+      - name: 上传 Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
