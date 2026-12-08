@@ -1,0 +1,58 @@
+# 缺陷追踪清单（Issue Register）
+
+> 来源：`docs/ARCHITECTURE.md` 第 7 节审查结论。
+> 状态图例：`TODO` 待修 / `DOING` 进行中 / `DONE` 已修复并验证 / `WONTFIX` 不修。
+
+## P0 — 功能/合规硬伤
+
+| ID | 标题 | 位置 | 状态 | 验收依据 |
+|---|---|---|---|---|
+| P0-01 | 传输取消是假取消（阻塞调用不轮询取消标志） | `MainActivity.java:1359`、`connection.py:367` | TODO | TESTPLAN T-03 / T-07 |
+| P0-02 | 上传无进度且整文件缓存在 cacheDir（双倍磁盘） | `MainActivity.java:1104` | TODO | TESTPLAN T-02 |
+| P0-03 | `MANAGE_EXTERNAL_STORAGE` / `requestLegacyExternalStorage` 与业务无关 | `AndroidManifest.xml:6,17` | TODO | TESTPLAN S-05 |
+| P0-04 | 加密失败静默降级会永久丢密码 | `settings.py:100`、`CryptoHelper.java:121` | TODO | TESTPLAN S-01(异常场景) |
+
+## P1 — 架构与可维护性
+
+| ID | 标题 | 位置 | 状态 |
+|---|---|---|---|
+| P1-01 | 单 Activity 1948 行 + 纯代码 UI，`setupUI()` 237 行 | `MainActivity.java:230` | TODO |
+| P1-02 | 零测试（`test`/`androidTest` 源集为空） | `app/src/` | TODO |
+| P1-03 | 约 15 处裸 `new Thread`，无线程池与生命周期约束 | `MainActivity.java` 全文 | TODO |
+| P1-04 | 跨语言契约用 JSON 字符串且 `[bool,msg]` / `{success..}` 两种格式混用 | `connection.py` 全部方法 | TODO |
+| P1-05 | 构建不可移植：`buildPython` 写死本机路径 | ~~`app/build.gradle:24`~~ | **DONE**（Phase 0，改为 BUILD_PYTHON/local.properties/PATH 三级解析） |
+| P1-06 | `ANDROID_STUDIO_GUIDE.md` 声称 JDK 8/11，与 AGP 8.13 实际要求不符 | `ANDROID_STUDIO_GUIDE.md:47` | **DONE**（Phase 0，改为 JDK 17 并补 BUILD_PYTHON 说明） |
+
+## P2 — 细节缺陷
+
+| ID | 标题 | 位置 | 状态 |
+|---|---|---|---|
+| P2-01 | `socket.time.time()` 死代码；`ping_host` 与 `check_port` 重复 | `network_diagnostics.py:15` | TODO |
+| P2-02 | 列表行背景/文字颜色写死，绕过主题 | `FileListAdapter.java:58,75` | TODO |
+| P2-03 | `updateClipboardUI()` 在主线程同步 `callAttr` | `MainActivity.java:1610` | TODO |
+| P2-04 | `onBackPressed()` 已废弃，未适配预测性返回 | `MainActivity.java:1733` | TODO |
+| P2-05 | 断点记录用 `ObjectInputStream`，无版本号 | `MainActivity.java:1695` | TODO |
+| P2-06 | MIME 表手工维护 25 个后缀 | `MainActivity.java:1418` | TODO |
+| P2-07 | SAF 临时名正则把中文全变下划线 | `MainActivity.java:1783` | TODO |
+| P2-08 | 目录状态在 Java 与 Python 双份维护，存在不同步窗口 | `MainActivity.java` + `file_browser.py` | TODO |
+| P2-09 | `_lock` 串行化但 UI 不区分「加载中/传输中」，并发静默排队 | `connection.py:19` | TODO |
+
+---
+
+## 已知构建告警（非缺陷，记录在案）
+
+| 告警 | 原因 | 处理 |
+|---|---|---|
+| `Failed to compile to .pyc format: buildPython version 3.12.10 is incompatible` | 构建机 Python 3.12 ≠ 运行期 3.8，Chaquopy 跳过预编译 | 可接受（首次启动略慢）；或改用 Python 3.8 作 `BUILD_PYTHON` |
+| `Building wheel for pysmb failed: [WinError 5] ...\chaquopy` | 构建机本地缓存目录无写权限，回退到 setup.py install | 可忽略，安装仍成功 |
+| `android.defaults.buildfeatures.buildconfig` 已弃用 | `gradle.properties` 旧开关 | Phase 2 迁移到 `android.buildFeatures.buildConfig` |
+
+---
+
+## 进度汇总
+
+- Phase 0：3 / 3 完成（T0.1 可移植构建、T0.2 文档修正、T0.3 基线归档）
+- Phase 1：0 / 4
+- Phase 2：0 / 5
+- Phase 3：0 / 6
+- Phase 4：0 / 4

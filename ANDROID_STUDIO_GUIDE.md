@@ -44,10 +44,35 @@
 ## 环境要求
 
 1. **Android Studio** (最新稳定版)
-2. **JDK 8 或 11**
-3. **Android SDK** (API 24+)
-4. **Android NDK** (Chaquopy会自动下载)
-5. **Python 3.8+** (仅用于本地开发)
+2. **JDK 17**（AGP 8.13 强制要求；JDK 8/11 已不可用）
+3. **Android SDK** (compileSdk 33、minSdk 24)
+4. **Android NDK** (Chaquopy 会自动下载)
+5. **构建用 Python 3.8–3.12**（Chaquopy 构建期需要，不要求与运行时的 3.8 一致）
+
+### 配置构建用 Python（必需）
+
+`app/build.gradle` 中的 `buildPython` 不再写死本机路径，而是按以下顺序解析：
+
+1. 环境变量 `BUILD_PYTHON`（完整路径或可执行名）
+2. `local.properties` 中的 `buildPython=...`（该文件已被 gitignore，适合个人本地配置）
+3. PATH 中的 `python`
+
+Windows 下永久配置：
+
+```powershell
+[Environment]::SetEnvironmentVariable("BUILD_PYTHON", "C:\Users\<你>\AppData\Local\Programs\Python\Python312\python.exe", "User")
+```
+
+只改 `local.properties` 的写法：
+
+```properties
+sdk.dir=D\:\\Program Files\\Android\\SDK
+buildPython=C\:\\Users\\<你>\\AppData\\Local\\Programs\\Python\\Python312\\python.exe
+```
+
+构建时 Gradle 会打印一行 `Chaquopy buildPython = ...`，可据此确认解析结果。
+
+> 注：ABI 仅包含 `armeabi-v7a` 与 `arm64-v8a`，模拟器需选 arm64 镜像，x86 模拟器无法安装。
 
 ---
 

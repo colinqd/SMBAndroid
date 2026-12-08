@@ -3,6 +3,24 @@ plugins {
     id 'com.chaquo.python'
 }
 
+// 构建期 Python 解释器解析顺序：BUILD_PYTHON 环境变量 > local.properties 的 buildPython > PATH 中的 python
+// 目的：移除原先把本机路径写死的 buildPython，使构建可在新机器 / CI 上复现
+def resolveBuildPython() {
+    def fromEnv = System.getenv("BUILD_PYTHON")
+    if (fromEnv?.trim()) return fromEnv.trim()
+    def lp = rootProject.file("local.properties")
+    if (lp.exists()) {
+        def props = new Properties()
+        lp.withInputStream { props.load(it) }
+        def v = props.getProperty("buildPython")
+        if (v?.trim()) return v.trim()
+    }
+    return "python"
+}
+
+def buildPythonExe = resolveBuildPython()
+logger.lifecycle("Chaquopy buildPython = ${buildPythonExe}")
+
 android {
     namespace 'org.smbclient.app'
     compileSdk 33
@@ -22,7 +40,7 @@ android {
         
         python {
             version "3.8"
-            buildPython "C:\\Users\\DHL\\AppData\\Local\\Programs\\Python\\Python310\\python.exe"
+            buildPython buildPythonExe
             pip {
                 install "pysmb==1.2.9.1"
             }
