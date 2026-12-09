@@ -21,6 +21,7 @@ Thumbs.db
 # Python 单测缓存与一次性迁移脚本
 __pycache__/
 *.pyc
+.pytest_cache/
 patch_*.py
 .commit_msg.txt
 

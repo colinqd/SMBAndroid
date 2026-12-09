@@ -383,6 +383,7 @@ class SMBConnectionManager:
                 'username': str(conn_data.get('username', '')),
                 'password': str(conn_data.get('password', '')),
                 'share_name': str(conn_data.get('share_name', '')),
+                'protocol': str(conn_data.get('protocol', '自动')),
             }
             Settings.save_servers(servers)
 
@@ -402,6 +403,7 @@ class SMBConnectionManager:
                 'username': str(conn_data.get('username', '')),
                 'password': str(conn_data.get('password', '')),
                 'share_name': str(conn_data.get('share_name', '')),
+                'protocol': str(conn_data.get('protocol', '自动')),
             }
             result = Settings.save_servers(servers)
             if result:
@@ -437,6 +439,7 @@ class SMBConnectionManager:
                 'username': str(conn_data.get('username', '')),
                 'password': str(conn_data.get('password', '')),
                 'share_name': str(conn_data.get('share_name', '')),
+                'protocol': str(conn_data.get('protocol', '自动')),
             }
         return None
 

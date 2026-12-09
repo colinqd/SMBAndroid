@@ -200,3 +200,25 @@ def test_load_survives_corrupted_json(install_helper, tmp_path):
         assert settings.Settings.load_servers() == {}
     finally:
         settings.Settings._config_path = None
+
+
+def test_save_connection_json_persists_protocol(install_helper, tmp_path):
+    """协议选择必须随连接保存，否则 SMB2/3 选项在重启后回退为自动。"""
+    install_helper(OkHelper)
+    cfg = tmp_path / 'servers.json'
+    settings.Settings._config_path = str(cfg)
+    try:
+        import connection
+        manager = connection.SMBConnectionManager()
+        payload = json.dumps({
+            'name': 'nas', 'server_ip': '192.168.1.10', 'port': '445',
+            'username': 'u', 'password': 'p@ss', 'share_name': 'pub',
+            'protocol': 'SMB2',
+        })
+        assert json.loads(manager.save_connection_json(payload))[0] is True
+
+        loaded = settings.Settings.load_servers()
+        assert loaded['nas']['protocol'] == 'SMB2'
+        assert json.loads(manager.get_all_connections_json())['nas']['protocol'] == 'SMB2'
+    finally:
+        settings.Settings._config_path = None

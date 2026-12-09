@@ -54,6 +54,17 @@
 | F-03 | 连接页没有「新建」入口：新建连接只能手工清空表单，容易沿用上一条连接的残留值 | `fragment_connection.xml` 新增 `btnNewConn`；`ConnectionFragment.startNewConnection()` + `clearForm()` | **DONE** | `ConnectionSelectionTest` 8 项 + 真机：点「新建」后五个字段清空、端口回到 445 |
 | U-01 | 连接页控件堆叠：「加载」按钮与下拉框自动回填重复，5 个管理按钮挤成两行，端口/共享名称各占一行，纵向滚动长 | 下拉框首项改为「＋ 新建连接」占位项（`ConnectionSelection`），移除「加载」按钮，端口与共享名称并列为一行两列，按钮归并成「连接/诊断」「保存/删除」两组 | **DONE** | 真机截图核对；`ConnectionSelectionTest` 覆盖占位项与位置映射 |
 
+## P4 — 本轮新增（v2.4 · SMB2/3）
+
+| ID | 标题 | 位置 | 状态 | 验收依据 |
+|---|---|---|---|---|
+| F-04 | 仅支持 SMB1，无法连接关闭 SMB1 的新服务器 | 新增 `Smb2Backend`（smbj 0.15.0）、`SmbProtocol`、协议下拉框 | **DONE** | 217 真机连接 SMB 2.1 测试服务器：列目录、下载、新建目录通过 |
+| F-05 | 已保存连接不持久化协议选择，重启后回退为「自动」 | `connection.py` 的 `save_connection` / `save_connection_json` / `get_connection` 增加 `protocol` | **DONE** | pytest `test_save_connection_json_persists_protocol`；真机保存后重启，回填仍为 SMB2 / SMB3 |
+| F-06 | SMB2/3 无法枚举共享时只弹错误，无法继续 | `SharesFragment` 手动输入共享名对话框；`SmbBackend.supportsShareList()` | **DONE** | 真机：SMB2/3 连接后点「主页」弹出输入框，输入 `smbtest` 进入浏览页 |
+| F-07 | smbj 状态码直出英文，用户无法判断原因 | `Smb2Backend.statusText()` 中文映射 | **DONE** | `Smb2BackendTest` 新增 2 项状态码用例 |
+| F-08 | SMB1 下无效共享名仍会进入浏览页 | `PythonSmbBackend.setShare()` 消费 Python 返回值 | **DONE** | 打开共享失败时停留在原页并提示 |
+| U-02 | 打开共享失败后状态已显示「未连接」却仍跳转浏览页 | `ConnectionFragment` 处理 `setShare` 错误 | **DONE** | 真机：错误共享名时不进入浏览页 |
+
 ---
 
 ## 已知构建告警（非缺陷，记录在案）
@@ -70,12 +81,13 @@
 
 - Phase 0：3 / 3 完成（T0.1 可移植构建、T0.2 文档修正、T0.3 基线归档）
 - Phase 1：4 / 4 完成（T1.1 可中断下载、T1.2 流式上传+进度、T1.3 权限最小化、T1.4 加密不丢数据）
-- 测试基建（Python）：`tests/python/` 共 66 项 pytest 用例，`python -m pytest tests/python` 全部通过
+- 测试基建（Python）：`tests/python/` 共 67 项 pytest 用例，`python -m pytest tests/python` 全部通过
 - Phase 2：5 / 5 完成（T2.1 ViewBinding+layout、T2.2 Repository+统一契约、T2.3 Fragment 化、T2.4 状态单源、T2.5 记录 JSON 化）
-- 测试基建（Java）：`app/src/test/` 共 76 项 JUnit 用例，`gradlew testDebugUnitTest` 全部通过
+- 测试基建（Java）：`app/src/test/` 共 115 项 JUnit 用例，`gradlew testDebugUnitTest` 全部通过
 - Phase 3：6 / 6 完成（T3.1 主题化、T3.2 MimeTypeMap、T3.3 主线程零 callAttr、T3.4 Back 适配、T3.5 诊断去重、T3.6 并发闸门）
 - Phase 4：4 / 4 完成（T4.1 测试源集、T4.2 Python 66 项、T4.3 Java 52 项、T4.4 GitHub Actions CI）
 - v2.2：4 / 4 完成（诊断结果可读化、密码解密失败修复、敏感文件不入库、启动解锁 + 设置页改账号）；门禁 `clean assembleDebug testDebugUnitTest assembleDebugAndroidTest` 一次通过，Java 76 项 / Python 66 项全绿
+- v2.4：6 / 6 完成（SMB2/3 后端、协议持久化、手动共享名、状态码中文化、SMB1 共享名校验、共享打开失败不跳转）；Java 115 项 / Python 67 项全绿；217 真机对接 SMB 2.1 测试服务器验证通过
 - 仪器测试：`app/src/androidTest/` 3 项锁屏冒烟用例，已通过 `assembleDebugAndroidTest` 编译校验
 
 ## 残留事项

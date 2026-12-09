@@ -3,10 +3,8 @@ package org.smbclient.app.smb;
 import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -16,13 +14,14 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 业务层：全应用唯一跨语言入口。
+ * 业务层：全应用唯一后端入口。
  *
  * 职责：
- * 1. 收口所有 `callAttr` 与 JSON 解析（UI 层不再出现 PyObject / JSONArray）
- * 2. 用固定大小线程池取代散落的 `new Thread`
- * 3. 用信号量保证连接级操作串行，避免并发调用同一个 SMB 连接
- * 4. 控制通道（取消失、进度）单独一条线程，永远不被闸门卡住
+ * 1. 收口所有 Python 调用与 JSON 解析（UI 层不再出现 PyObject / JSONArray）
+ * 2. 按协议分派到 SMB2/3（smbj）或 SMB1（pysmb）后端，并实现自动回退
+ * 3. 用固定大小线程池取代散落的 new Thread
+ * 4. 用信号量保证连接级操作串行，避免并发调用同一个 SMB 连接
+ * 5. 控制通道（取消、进度）单独一条线程，永远不被闸门卡住
  */
 public final class SmbRepository {
 
@@ -33,6 +32,12 @@ public final class SmbRepository {
 
     private final PyObject connectionManager;
     private final PyObject fileBrowser;
+    private final SmbBackend pythonBackend;
+    private final SmbBackend smb2Backend = new Smb2Backend();
+
+    /** 当前生效的后端。连接前默认 SMB1 后端（不影响任何操作，因为未连接时会报错）。 */
+    private volatile SmbBackend active;
+
     private final ExecutorService pool = Executors.newFixedThreadPool(POOL_SIZE);
 
     /**
@@ -49,6 +54,8 @@ public final class SmbRepository {
     private SmbRepository(PyObject connectionManager, PyObject fileBrowser) {
         this.connectionManager = connectionManager;
         this.fileBrowser = fileBrowser;
+        this.pythonBackend = new PythonSmbBackend(connectionManager, fileBrowser);
+        this.active = pythonBackend;
     }
 
     /** 初始化 Python 模块。失败时抛出异常，由调用方展示具体原因。 */
@@ -65,33 +72,86 @@ public final class SmbRepository {
     // 连接
     // ------------------------------------------------------------------
 
+    /**
+     * 按协议连接。
+     *
+     * - 自动：先试 SMB2/3，失败再试 SMB1，两者都失败时返回合并后的错误
+     * - SMB2：只走 SMB2/3
+     * - SMB1：只走 pysmb
+     */
     public CompletableFuture<Result<String>> connect(final String ip, final String port,
                                                      final String user, final String password,
-                                                     final String share) {
-        return submitGated(() -> ResponseParser.parse(
-                connectionManager.callAttr("connect", ip, port, user, password, share).toString()));
+                                                     final String share, final String protocol) {
+        return submitGated(() -> {
+            final String mode = protocol == null ? SmbProtocol.AUTO : protocol;
+            final int portNumber = parsePort(port);
+
+            if (SmbProtocol.forceSmb1(mode)) {
+                disconnectOther(pythonBackend);
+                active = pythonBackend;
+                return connectWith(pythonBackend, ip, portNumber, user, password, share);
+            }
+
+            Result<String> smb2 = connectWith(smb2Backend, ip, portNumber, user, password, share);
+            if (smb2.isOk()) {
+                disconnectOther(smb2Backend);
+                active = smb2Backend;
+                return smb2;
+            }
+            if (!SmbProtocol.allowSmb1Fallback(mode)) {
+                return smb2;
+            }
+
+            Result<String> smb1 = connectWith(pythonBackend, ip, portNumber, user, password, share);
+            if (smb1.isOk()) {
+                active = pythonBackend;
+                return Result.ok(smb1.message() + "（已回退到 SMB1 兼容模式）");
+            }
+            return Result.err(smb2.message() + "\nSMB1 回退也失败: " + smb1.message());
+        });
+    }
+
+    private Result<String> connectWith(SmbBackend backend, String ip, int port, String user,
+                                       String password, String share) {
+        try {
+            return backend.connect(ip, port, user, password, share);
+        } catch (Exception e) {
+            return Result.err(describe(e));
+        }
+    }
+
+    private void disconnectOther(SmbBackend keep) {
+        if (keep != pythonBackend) {
+            safeDisconnect(pythonBackend);
+        }
+        if (keep != smb2Backend) {
+            safeDisconnect(smb2Backend);
+        }
+    }
+
+    private static void safeDisconnect(SmbBackend backend) {
+        try {
+            backend.disconnect();
+        } catch (Exception ignored) {
+            // 清理失败不影响新连接
+        }
+    }
+
+    /** 当前后端是否支持自动枚举共享（SMB2/3 不支持）。 */
+    public boolean supportsShareList() {
+        try {
+            return active.supportsShareList();
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public CompletableFuture<Result<List<String>>> listShares() {
-        return submitAny(() -> {
-            String json = connectionManager.callAttr("get_available_shares_json").toString();
-            List<String> shares = new ArrayList<>();
-            JSONArray arr = new JSONArray(json);
-            for (int i = 0; i < arr.length(); i++) {
-                String name = arr.optString(i, "");
-                if (!name.isEmpty()) {
-                    shares.add(name);
-                }
-            }
-            return Result.ok(shares);
-        });
+        return submitGated(() -> active.listShares());
     }
 
     public CompletableFuture<Result<String>> setShare(final String share) {
-        return submitAny(() -> {
-            connectionManager.callAttr("set_current_share", share);
-            return Result.ok(share);
-        });
+        return submitGated(() -> active.setShare(share));
     }
 
     /** 网络诊断：不碰 SMB 连接，因此不加闸门，传输期间也能跑。 */
@@ -106,15 +166,21 @@ public final class SmbRepository {
 
     public CompletableFuture<Result<String>> disconnect() {
         return submitGated(() -> {
-            connectionManager.callAttr("disconnect");
-            fileBrowser.callAttr("clear_clipboard");
+            safeDisconnect(pythonBackend);
+            safeDisconnect(smb2Backend);
+            active = pythonBackend;
+            try {
+                fileBrowser.callAttr("clear_clipboard");
+            } catch (Exception ignored) {
+                // Python 可能未初始化
+            }
             return Result.ok("已断开");
         });
     }
 
     public String currentServerIp() {
         try {
-            return connectionManager.callAttr("get_current_server_ip").toString();
+            return active.currentServerIp();
         } catch (Exception e) {
             return "";
         }
@@ -122,7 +188,16 @@ public final class SmbRepository {
 
     public String currentShare() {
         try {
-            return connectionManager.callAttr("get_current_share").toString();
+            return active.currentShare();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 当前生效的协议名称，用于界面展示。 */
+    public String currentProtocolName() {
+        try {
+            return active.describe();
         } catch (Exception e) {
             return "";
         }
@@ -133,19 +208,12 @@ public final class SmbRepository {
     // ------------------------------------------------------------------
 
     public CompletableFuture<Result<List<FileEntry>>> listDirectory(final String path) {
-        return submitGated(() -> {
-            fileBrowser.callAttr("load_path", path);
-            String json = fileBrowser.callAttr("get_current_files_json").toString();
-            return Result.ok(FileEntry.listFromJson(json));
-        });
+        return submitGated(() -> active.listDirectory(path));
     }
 
     /** @return 上级目录路径 */
     public CompletableFuture<Result<String>> navigateUp() {
-        return submitGated(() -> {
-            fileBrowser.callAttr("navigate_up");
-            return Result.ok(fileBrowser.callAttr("get_current_path").toString());
-        });
+        return submitGated(() -> active.navigateUp());
     }
 
     // ------------------------------------------------------------------
@@ -153,50 +221,37 @@ public final class SmbRepository {
     // ------------------------------------------------------------------
 
     public CompletableFuture<Result<String>> createDirectory(final String name) {
-        return submitGated(() -> ResponseParser.parse(
-                fileBrowser.callAttr("create_directory", name).toString()));
+        return submitGated(() -> active.createDirectory(name));
     }
 
     public CompletableFuture<Result<String>> rename(final String oldName, final String newName) {
-        return submitGated(() -> ResponseParser.parse(
-                fileBrowser.callAttr("rename_item", oldName, newName).toString()));
+        return submitGated(() -> active.rename(oldName, newName));
     }
 
     public CompletableFuture<Result<String>> remove(final String name, final boolean directory) {
-        return submitGated(() -> ResponseParser.parse(
-                fileBrowser.callAttr("delete_item", name, directory).toString()));
+        return submitGated(() -> active.remove(name, directory));
     }
 
     /** 仅写入本地剪贴板状态，不碰连接。 */
     public CompletableFuture<Result<String>> copyToClipboard(final String name, final boolean directory) {
-        return submitAny(() -> ResponseParser.parse(
-                fileBrowser.callAttr("copy_to_clipboard", name, directory).toString()));
+        return submitAny(() -> active.copyToClipboard(name, directory));
     }
 
     public CompletableFuture<Result<String>> cutToClipboard(final String name, final boolean directory) {
-        return submitAny(() -> ResponseParser.parse(
-                fileBrowser.callAttr("cut_to_clipboard", name, directory).toString()));
+        return submitAny(() -> active.cutToClipboard(name, directory));
     }
 
     public CompletableFuture<Result<String>> paste() {
-        return submitGated(() -> ResponseParser.parse(
-                fileBrowser.callAttr("paste_from_clipboard").toString()));
+        return submitGated(() -> active.paste());
     }
 
     /** @return 剪贴板信息，空对象表示剪贴板为空 */
     public CompletableFuture<Result<JSONObject>> clipboard() {
-        return submitAny(() -> {
-            String json = fileBrowser.callAttr("get_clipboard_info").toString();
-            JSONObject obj = json == null || json.trim().isEmpty() ? new JSONObject() : new JSONObject(json);
-            return Result.ok(obj);
-        });
+        return submitAny(() -> active.clipboard());
     }
 
     public CompletableFuture<Result<String>> clearClipboard() {
-        return submitAny(() -> {
-            fileBrowser.callAttr("clear_clipboard");
-            return Result.ok("已清空");
-        });
+        return submitAny(() -> active.clearClipboard());
     }
 
     // ------------------------------------------------------------------
@@ -204,15 +259,12 @@ public final class SmbRepository {
     // ------------------------------------------------------------------
 
     public CompletableFuture<Result<TransferOutcome>> upload(final String name, final String localPath) {
-        return submitGated(() -> Result.ok(TransferOutcome.fromJson(
-                fileBrowser.callAttr("upload_file", name, localPath).toString())));
+        return submitGated(() -> active.upload(name, localPath));
     }
 
     public CompletableFuture<Result<TransferOutcome>> downloadResume(final String name, final String localPath,
                                                                      final long startOffset) {
-        return submitGated(() -> Result.ok(TransferOutcome.fromJson(
-                fileBrowser.callAttr("download_file_resume", name, localPath,
-                        Integer.valueOf((int) Math.max(0, startOffset))).toString())));
+        return submitGated(() -> active.downloadResume(name, localPath, startOffset));
     }
 
     /**
@@ -221,20 +273,16 @@ public final class SmbRepository {
      * 走控制通道，不进闸门：传输持锁时也必须能 instantaneous 把取消送进去。
      */
     public CompletableFuture<Result<Boolean>> cancelTransfer() {
-        return submitControl(() -> Result.ok(Boolean.valueOf(
-                connectionManager.callAttr("cancel_transfer").toBoolean())));
+        return submitControl(() -> Result.ok(Boolean.valueOf(active.cancelTransfer())));
     }
 
     /** 查询传输进度。同样走控制通道，不能被传输本身堵住。 */
     public CompletableFuture<Result<JSONObject>> transferState() {
-        return submitControl(() -> {
-            String json = connectionManager.callAttr("get_transfer_state_json").toString();
-            return Result.ok(new JSONObject(json));
-        });
+        return submitControl(() -> active.transferState());
     }
 
     // ------------------------------------------------------------------
-    // 已保存连接
+    // 已保存连接（始终由 Python 侧持久化）
     // ------------------------------------------------------------------
 
     public CompletableFuture<Result<JSONObject>> savedConnections() {
@@ -316,8 +364,19 @@ public final class SmbRepository {
     }
 
     public void shutdown() {
+        safeDisconnect(pythonBackend);
+        safeDisconnect(smb2Backend);
         pool.shutdownNow();
         controlExecutor.shutdownNow();
+    }
+
+    private static int parsePort(String port) {
+        try {
+            int value = Integer.parseInt(port == null ? "" : port.trim());
+            return value > 0 && value < 65536 ? value : 445;
+        } catch (Exception e) {
+            return 445;
+        }
     }
 
     private static String describe(Exception e) {

@@ -5,9 +5,11 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
+import android.widget.EditText;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 
 import org.smbclient.app.MainActivity;
@@ -52,6 +54,10 @@ public class SharesFragment extends Fragment {
             host.showError("Python 模块未初始化");
             return;
         }
+        if (!repository.supportsShareList()) {
+            showShareInputDialog("SMB2/3 协议不支持自动枚举共享，请输入要访问的共享名。");
+            return;
+        }
         repository.listShares().whenComplete((result, error) -> host.ui().post(() -> {
             if (!isAdded() || binding == null) {
                 return;
@@ -61,7 +67,7 @@ public class SharesFragment extends Fragment {
                 return;
             }
             if (result.isError()) {
-                host.showError(result.message());
+                showShareInputDialog("无法自动列出共享：\n" + result.message());
                 return;
             }
             shares.clear();
@@ -70,6 +76,63 @@ public class SharesFragment extends Fragment {
             if (shares.isEmpty()) {
                 host.toast("服务器没有可用共享");
             }
+        }));
+    }
+
+    /** SMB2/3 没有共享枚举能力（或枚举失败）时，让用户直接输入共享名。 */
+    private void showShareInputDialog(String reason) {
+        if (!isAdded() || binding == null) {
+            return;
+        }
+        final EditText input = new EditText(requireContext());
+        input.setHint("共享名，例如 shared");
+        input.setSingleLine(true);
+        input.setPadding(32, 24, 32, 24);
+
+        final AlertDialog dialog = new AlertDialog.Builder(requireContext())
+                .setTitle("输入共享名")
+                .setMessage(reason)
+                .setView(input)
+                .setPositiveButton("打开", null)
+                .setNegativeButton("断开连接", (d, which) -> disconnectAndReturn())
+                .setCancelable(false)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        input.setError("共享名不能为空");
+                        return;
+                    }
+                    openShare(dialog, name);
+                }));
+        dialog.show();
+    }
+
+    private void openShare(final AlertDialog dialog, final String name) {
+        SmbRepository repository = host.repository();
+        if (repository == null) {
+            host.showError("Python 模块未初始化");
+            return;
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        repository.setShare(name).whenComplete((result, error) -> host.ui().post(() -> {
+            if (!isAdded() || binding == null) {
+                return;
+            }
+            if (error != null) {
+                dialog.dismiss();
+                host.showError("打开共享失败: " + error.getMessage());
+                return;
+            }
+            if (result.isError()) {
+                dialog.dismiss();
+                showShareInputDialog(result.message());
+                return;
+            }
+            dialog.dismiss();
+            host.session().reset();
+            host.showBrowser();
         }));
     }
 

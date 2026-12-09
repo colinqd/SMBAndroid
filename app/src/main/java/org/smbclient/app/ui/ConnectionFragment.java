@@ -19,6 +19,7 @@ import org.smbclient.app.MainActivity;
 import org.smbclient.app.databinding.FragmentConnectionBinding;
 import org.smbclient.app.smb.ConnectionInfo;
 import org.smbclient.app.smb.DiagnosticsFormatter;
+import org.smbclient.app.smb.SmbProtocol;
 import org.smbclient.app.smb.SmbRepository;
 
 import java.util.ArrayList;
@@ -77,6 +78,11 @@ public class ConnectionFragment extends Fragment {
             }
         });
 
+        ArrayAdapter<String> protocolAdapter = new ArrayAdapter<>(requireContext(),
+                android.R.layout.simple_spinner_item, SmbProtocol.LABELS);
+        protocolAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        binding.spinnerProtocol.setAdapter(protocolAdapter);
+
         clearForm();
         loadConnections(false);
     }
@@ -109,6 +115,7 @@ public class ConnectionFragment extends Fragment {
         binding.etUsername.setText("");
         binding.etPassword.setText("");
         binding.etShareName.setText("");
+        binding.spinnerProtocol.setSelection(SmbProtocol.positionOf(SmbProtocol.AUTO));
         binding.tvStatus.setText("未连接");
         binding.etServerIp.requestFocus();
     }
@@ -136,6 +143,7 @@ public class ConnectionFragment extends Fragment {
         binding.etUsername.setText(info.username);
         binding.etPassword.setText(info.usablePassword());
         binding.etShareName.setText(info.shareName);
+        binding.spinnerProtocol.setSelection(SmbProtocol.positionOf(info.protocol));
         if (info.passwordDecryptFailed) {
             host.toast("该连接的密码已失效，请重新输入");
         }
@@ -151,6 +159,7 @@ public class ConnectionFragment extends Fragment {
         final String user = text(binding.etUsername);
         final String password = text(binding.etPassword);
         final String share = text(binding.etShareName);
+        final String protocol = SmbProtocol.valueAt(binding.spinnerProtocol.getSelectedItemPosition());
 
         if (ip.isEmpty()) {
             host.toast("请输入服务器IP");
@@ -165,7 +174,7 @@ public class ConnectionFragment extends Fragment {
         setBusy(true);
         binding.tvStatus.setText("正在连接...");
 
-        repository.connect(ip, port, user, password, share).whenComplete((result, error) -> host.ui().post(() -> {
+        repository.connect(ip, port, user, password, share, protocol).whenComplete((result, error) -> host.ui().post(() -> {
             if (!isAdded() || binding == null) {
                 return;
             }
@@ -185,6 +194,16 @@ public class ConnectionFragment extends Fragment {
             } else {
                 repository.setShare(share).whenComplete((r, e) -> host.ui().post(() -> {
                     if (!isAdded() || binding == null) {
+                        return;
+                    }
+                    if (e != null) {
+                        binding.tvStatus.setText("未连接");
+                        host.showError("打开共享失败: " + e.getMessage());
+                        return;
+                    }
+                    if (r.isError()) {
+                        binding.tvStatus.setText("未连接");
+                        host.showError(r.message());
                         return;
                     }
                     host.session().reset();
@@ -260,7 +279,8 @@ public class ConnectionFragment extends Fragment {
                     }
                     final ConnectionInfo info = new ConnectionInfo(
                             name, ip, text(binding.etPort), text(binding.etUsername),
-                            text(binding.etPassword), text(binding.etShareName));
+                            text(binding.etPassword), text(binding.etShareName),
+                            SmbProtocol.valueAt(binding.spinnerProtocol.getSelectedItemPosition()), false);
                     SmbRepository repository = requireRepository();
                     if (repository == null) {
                         return;

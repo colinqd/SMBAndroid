@@ -12,6 +12,9 @@ public final class ConnectionInfo {
     public final String password;
     public final String shareName;
 
+    /** 协议选择：自动 / SMB2 / SMB1，取值见 {@link SmbProtocol}。 */
+    public final String protocol;
+
     /**
      * 该连接的密码在读取时解密失败（例如卸载重装导致 Keystore 密钥被销毁）。
      *
@@ -23,17 +26,24 @@ public final class ConnectionInfo {
 
     public ConnectionInfo(String name, String serverIp, String port, String username,
                           String password, String shareName) {
-        this(name, serverIp, port, username, password, shareName, false);
+        this(name, serverIp, port, username, password, shareName, SmbProtocol.AUTO, false);
     }
 
     public ConnectionInfo(String name, String serverIp, String port, String username,
                           String password, String shareName, boolean passwordDecryptFailed) {
+        this(name, serverIp, port, username, password, shareName, SmbProtocol.AUTO, passwordDecryptFailed);
+    }
+
+    public ConnectionInfo(String name, String serverIp, String port, String username,
+                          String password, String shareName, String protocol,
+                          boolean passwordDecryptFailed) {
         this.name = nullToEmpty(name);
         this.serverIp = nullToEmpty(serverIp);
         this.port = nullToEmpty(port).isEmpty() ? "445" : port;
         this.username = nullToEmpty(username);
         this.password = nullToEmpty(password);
         this.shareName = nullToEmpty(shareName);
+        this.protocol = normalizeProtocol(protocol);
         this.passwordDecryptFailed = passwordDecryptFailed;
     }
 
@@ -46,6 +56,7 @@ public final class ConnectionInfo {
                 o.optString("username", ""),
                 o.optString("password", ""),
                 o.optString("share_name", ""),
+                o.optString("protocol", SmbProtocol.AUTO),
                 o.optBoolean("password_decrypt_failed", false));
     }
 
@@ -64,6 +75,7 @@ public final class ConnectionInfo {
             obj.put("username", username);
             obj.put("password", password);
             obj.put("share_name", shareName);
+            obj.put("protocol", protocol);
         } catch (Exception ignored) {
             // put(String, Object) 不会抛受检异常，这里仅满足异常安全
         }
@@ -72,5 +84,13 @@ public final class ConnectionInfo {
 
     private static String nullToEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    /** 只接受已知协议取值，其余（含 null、空串、旧数据）一律视为自动。 */
+    private static String normalizeProtocol(String value) {
+        if (SmbProtocol.SMB2.equals(value) || SmbProtocol.SMB1.equals(value)) {
+            return value;
+        }
+        return SmbProtocol.AUTO;
     }
 }

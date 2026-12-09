@@ -79,4 +79,25 @@ public class ConnectionInfoTest {
         assertFalse(info.passwordDecryptFailed);
         assertEquals("secret", info.usablePassword());
     }
+
+    @Test
+    public void legacyJsonWithoutProtocolDefaultsToAuto() throws Exception {
+        ConnectionInfo info = ConnectionInfo.fromJson("nas", new JSONObject("{\"server_ip\":\"1.2.3.4\"}"));
+        assertEquals(SmbProtocol.AUTO, info.protocol);
+    }
+
+    @Test
+    public void protocolRoundTripsThroughJson() {
+        ConnectionInfo original = new ConnectionInfo("nas", "1.2.3.4", "445", "u", "p", "pub",
+                SmbProtocol.SMB2, false);
+        ConnectionInfo restored = ConnectionInfo.fromJson("nas", original.toJson());
+        assertEquals(SmbProtocol.SMB2, restored.protocol);
+    }
+
+    @Test
+    public void unknownProtocolFallsBackToAuto() {
+        ConnectionInfo info = new ConnectionInfo("nas", "1.2.3.4", "445", "u", "p", "pub",
+                "SMB9", false);
+        assertEquals(SmbProtocol.AUTO, info.protocol);
+    }
 }
