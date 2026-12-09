@@ -42,6 +42,36 @@
                 style="@style/SubtitleText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/margin_medium"
+                android:text="选择已保存的连接，或点「新建」填写新的服务器" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/margin_small"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <Spinner
+                    android:id="@+id/spinnerConnections"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1" />
+
+                <Button
+                    android:id="@+id/btnNewConn"
+                    style="@style/ButtonSecondary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/margin_small"
+                    android:text="新建" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/SubtitleText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/margin_medium"
                 android:text="服务器IP" />
 
             <EditText
@@ -51,24 +81,63 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/margin_small"
                 android:hint="例如: 192.168.1.100"
+                android:importantForAutofill="no"
                 android:inputType="text" />
 
-            <TextView
-                style="@style/SubtitleText"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/margin_medium"
-                android:text="端口" />
+                android:orientation="horizontal">
 
-            <EditText
-                android:id="@+id/etPort"
-                style="@style/EditTextStyle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/margin_small"
-                android:hint="默认445"
-                android:inputType="number"
-                android:text="445" />
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/SubtitleText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="端口" />
+
+                    <EditText
+                        android:id="@+id/etPort"
+                        style="@style/EditTextStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/margin_small"
+                        android:hint="默认445"
+                        android:importantForAutofill="no"
+                        android:inputType="number"
+                        android:text="445" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/margin_medium"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/SubtitleText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="共享名称（可选）" />
+
+                    <EditText
+                        android:id="@+id/etShareName"
+                        style="@style/EditTextStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/margin_small"
+                        android:hint="留空则自动列出"
+                        android:importantForAutofill="no"
+                        android:inputType="text" />
+                </LinearLayout>
+            </LinearLayout>
 
             <TextView
                 style="@style/SubtitleText"
@@ -84,6 +153,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/margin_small"
                 android:hint="输入用户名"
+                android:importantForAutofill="no"
                 android:inputType="text" />
 
             <TextView
@@ -100,23 +170,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/margin_small"
                 android:hint="输入密码"
+                android:importantForAutofill="no"
                 android:inputType="textPassword" />
-
-            <TextView
-                style="@style/SubtitleText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/margin_medium"
-                android:text="共享名称（可选）" />
-
-            <EditText
-                android:id="@+id/etShareName"
-                style="@style/EditTextStyle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/margin_small"
-                android:hint="留空则自动列出"
-                android:inputType="text" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -140,15 +195,6 @@
                     android:layout_marginStart="@dimen/margin_small"
                     android:layout_weight="1"
                     android:text="诊断" />
-
-                <Button
-                    android:id="@+id/btnSaveConn"
-                    style="@style/ButtonSecondary"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/margin_small"
-                    android:layout_weight="1"
-                    android:text="保存" />
             </LinearLayout>
 
             <LinearLayout
@@ -158,12 +204,12 @@
                 android:orientation="horizontal">
 
                 <Button
-                    android:id="@+id/btnLoadConn"
+                    android:id="@+id/btnSaveConn"
                     style="@style/ButtonSecondary"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="加载" />
+                    android:text="保存" />
 
                 <Button
                     android:id="@+id/btnDeleteConn"
@@ -174,19 +220,6 @@
                     android:layout_weight="1"
                     android:text="删除" />
             </LinearLayout>
-
-            <TextView
-                style="@style/SubtitleText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/margin_medium"
-                android:text="已保存的连接" />
-
-            <Spinner
-                android:id="@+id/spinnerConnections"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/margin_small" />
 
             <Button
                 android:id="@+id/btnSettings"

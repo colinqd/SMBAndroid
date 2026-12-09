@@ -25,14 +25,21 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 
-/** 连接页：表单、连接、诊断、保存/加载/删除连接。 */
+/** 连接页：选择/新建连接、连接、诊断、保存、删除。 */
 public class ConnectionFragment extends Fragment {
+
+    private static final String DEFAULT_PORT = "445";
 
     private FragmentConnectionBinding binding;
     private MainActivity host;
+    /** 已保存连接名称（未排序）。 */
     private final List<String> connectionNames = new ArrayList<>();
+    /** 下拉框实际显示的条目（首项为“新建”占位项）。 */
+    private final List<String> spinnerItems = new ArrayList<>();
     private JSONObject savedConnections = new JSONObject();
     private ArrayAdapter<String> spinnerAdapter;
+    /** 当前选中的已保存连接名；null 表示正在新建。 */
+    private String selectedName;
 
     @Nullable
     @Override
@@ -50,18 +57,18 @@ public class ConnectionFragment extends Fragment {
         binding.btnConnect.setOnClickListener(v -> connect());
         binding.btnDiagnose.setOnClickListener(v -> diagnose());
         binding.btnSaveConn.setOnClickListener(v -> saveConnection());
-        binding.btnLoadConn.setOnClickListener(v -> loadConnections(true));
         binding.btnDeleteConn.setOnClickListener(v -> deleteConnection());
+        binding.btnNewConn.setOnClickListener(v -> startNewConnection());
         binding.btnSettings.setOnClickListener(v -> host.showSettings());
 
         spinnerAdapter = new ArrayAdapter<>(requireContext(),
-                android.R.layout.simple_spinner_item, connectionNames);
+                android.R.layout.simple_spinner_item, spinnerItems);
         spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         binding.spinnerConnections.setAdapter(spinnerAdapter);
         binding.spinnerConnections.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View v, int position, long id) {
-                applySavedConnection(position);
+                onConnectionPicked(position);
             }
 
             @Override
@@ -70,7 +77,68 @@ public class ConnectionFragment extends Fragment {
             }
         });
 
+        clearForm();
         loadConnections(false);
+    }
+
+    // ------------------------------------------------------------------
+    // 新建 / 回填
+    // ------------------------------------------------------------------
+
+    /** 点击「新建」：清空表单，回到未选中任何已保存连接的状态。 */
+    private void startNewConnection() {
+        if (binding == null) {
+            return;
+        }
+        selectedName = null;
+        clearForm();
+        if (binding.spinnerConnections.getSelectedItemPosition() != 0) {
+            // 触发回调后再清一次，clearForm 是幂等的
+            binding.spinnerConnections.setSelection(0);
+        }
+        host.toast("已清空，请填写新的服务器信息");
+    }
+
+    /** 清空表单并恢复默认值。 */
+    private void clearForm() {
+        if (binding == null) {
+            return;
+        }
+        binding.etServerIp.setText("");
+        binding.etPort.setText(DEFAULT_PORT);
+        binding.etUsername.setText("");
+        binding.etPassword.setText("");
+        binding.etShareName.setText("");
+        binding.tvStatus.setText("未连接");
+        binding.etServerIp.requestFocus();
+    }
+
+    /** 下拉框选中项变化：位置 0 为「新建」，其余为已保存连接。 */
+    private void onConnectionPicked(int position) {
+        String name = ConnectionSelection.nameAt(spinnerItems, position);
+        if (name == null) {
+            selectedName = null;
+            clearForm();
+            return;
+        }
+        selectedName = name;
+        applySavedConnection(name);
+    }
+
+    private void applySavedConnection(String name) {
+        JSONObject data = savedConnections.optJSONObject(name);
+        if (data == null || binding == null) {
+            return;
+        }
+        ConnectionInfo info = ConnectionInfo.fromJson(name, data);
+        binding.etServerIp.setText(info.serverIp);
+        binding.etPort.setText(info.port);
+        binding.etUsername.setText(info.username);
+        binding.etPassword.setText(info.usablePassword());
+        binding.etShareName.setText(info.shareName);
+        if (info.passwordDecryptFailed) {
+            host.toast("该连接的密码已失效，请重新输入");
+        }
     }
 
     // ------------------------------------------------------------------
@@ -79,7 +147,7 @@ public class ConnectionFragment extends Fragment {
 
     private void connect() {
         final String ip = text(binding.etServerIp);
-        final String port = text(binding.etPort).isEmpty() ? "445" : text(binding.etPort);
+        final String port = text(binding.etPort).isEmpty() ? DEFAULT_PORT : text(binding.etPort);
         final String user = text(binding.etUsername);
         final String password = text(binding.etPassword);
         final String share = text(binding.etShareName);
@@ -116,7 +184,7 @@ public class ConnectionFragment extends Fragment {
                 host.showShares();
             } else {
                 repository.setShare(share).whenComplete((r, e) -> host.ui().post(() -> {
-                    if (!isAdded()) {
+                    if (!isAdded() || binding == null) {
                         return;
                     }
                     host.session().reset();
@@ -175,9 +243,14 @@ public class ConnectionFragment extends Fragment {
         input.setHint("连接名称");
         input.setInputType(InputType.TYPE_CLASS_TEXT);
         input.setPadding(32, 24, 32, 24);
+        if (selectedName != null) {
+            // 已选中已保存连接时默认覆盖原名称
+            input.setText(selectedName);
+            input.setSelection(selectedName.length());
+        }
 
         new AlertDialog.Builder(requireContext())
-                .setTitle("保存连接")
+                .setTitle(selectedName == null ? "保存连接" : "更新连接")
                 .setView(input)
                 .setPositiveButton("保存", (dialog, which) -> {
                     String name = input.getText().toString().trim();
@@ -193,7 +266,7 @@ public class ConnectionFragment extends Fragment {
                         return;
                     }
                     repository.saveConnection(info).whenComplete((result, error) -> host.ui().post(() -> {
-                        if (!isAdded()) {
+                        if (!isAdded() || binding == null) {
                             return;
                         }
                         if (error != null) {
@@ -205,6 +278,7 @@ public class ConnectionFragment extends Fragment {
                             return;
                         }
                         host.toast(result.message());
+                        selectedName = name;
                         loadConnections(false);
                     }));
                 })
@@ -235,7 +309,20 @@ public class ConnectionFragment extends Fragment {
             while (keys.hasNext()) {
                 connectionNames.add(keys.next());
             }
+
+            List<String> items = ConnectionSelection.buildItems(connectionNames);
+            spinnerItems.clear();
+            spinnerItems.addAll(items);
             spinnerAdapter.notifyDataSetChanged();
+
+            if (selectedName != null) {
+                int target = ConnectionSelection.positionOf(spinnerItems, selectedName);
+                if (target == 0) {
+                    selectedName = null;
+                } else if (binding.spinnerConnections.getSelectedItemPosition() != target) {
+                    binding.spinnerConnections.setSelection(target);
+                }
+            }
 
             if (connectionNames.isEmpty() && notifyWhenEmpty) {
                 host.toast("没有保存的连接");
@@ -246,6 +333,10 @@ public class ConnectionFragment extends Fragment {
     private void deleteConnection() {
         if (connectionNames.isEmpty()) {
             host.toast("没有保存的连接");
+            return;
+        }
+        if (selectedName != null && connectionNames.contains(selectedName)) {
+            confirmDelete(selectedName);
             return;
         }
         final String[] names = connectionNames.toArray(new String[0]);
@@ -266,7 +357,7 @@ public class ConnectionFragment extends Fragment {
                         return;
                     }
                     repository.deleteConnection(name).whenComplete((result, error) -> host.ui().post(() -> {
-                        if (!isAdded()) {
+                        if (!isAdded() || binding == null) {
                             return;
                         }
                         if (error != null) {
@@ -274,33 +365,21 @@ public class ConnectionFragment extends Fragment {
                             return;
                         }
                         host.toast(result.message());
-                        if (result.isOk()) {
-                            loadConnections(false);
+                        if (!result.isOk()) {
+                            return;
                         }
+                        if (name.equals(selectedName)) {
+                            selectedName = null;
+                            clearForm();
+                            if (binding.spinnerConnections.getSelectedItemPosition() != 0) {
+                                binding.spinnerConnections.setSelection(0);
+                            }
+                        }
+                        loadConnections(false);
                     }));
                 })
                 .setNegativeButton("取消", null)
                 .show();
-    }
-
-    private void applySavedConnection(int position) {
-        if (position < 0 || position >= connectionNames.size()) {
-            return;
-        }
-        String name = connectionNames.get(position);
-        JSONObject data = savedConnections.optJSONObject(name);
-        if (data == null) {
-            return;
-        }
-        ConnectionInfo info = ConnectionInfo.fromJson(name, data);
-        binding.etServerIp.setText(info.serverIp);
-        binding.etPort.setText(info.port);
-        binding.etUsername.setText(info.username);
-        binding.etPassword.setText(info.usablePassword());
-        binding.etShareName.setText(info.shareName);
-        if (info.passwordDecryptFailed) {
-            host.toast("该连接的密码已失效，请重新输入");
-        }
     }
 
     // ------------------------------------------------------------------

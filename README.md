@@ -6,7 +6,8 @@
 
 - **启动解锁**：冷启动必须先输入用户名与密码，首次使用时引导设置；解锁状态只在 Activity 重建（如旋转）时保留，进程重启后必须重新解锁
 - **设置页**：修改解锁用户名与密码，需先校验当前密码；改完立即重新上锁，让用户用新凭据走一次真实解锁流程
-- **连接管理**：IP / 端口 / 账号 / 共享名；连接前自动做网段判定与 445 端口探测，诊断结果以逐行中文呈现（而非原始 JSON）；连接配置可保存、加载、删除
+- **连接页**：下拉框列出已保存连接，首项「＋ 新建连接」与右侧「新建」按钮双入口，选中即回填表单；端口与共享名并排一行，操作按钮归并为「连接 / 诊断」「保存 / 删除」两组，设置入口单独一行
+- **连接管理**：IP / 端口 / 账号 / 共享名；连接前自动做网段判定与 445 端口探测，诊断结果以逐行中文呈现（而非原始 JSON）；连接配置可保存、新建、删除
 - **浏览与导航**：目录优先排序、大小与修改时间；后退 / 前进 / 上级 / 主页；左右滑手势；返回键逐级降级
 - **文件操作**：新建目录、重命名、删除、复制 / 剪切 / 粘贴（应用内剪贴板，禁止跨共享）
 - **上传**：流式上传，实时进度，可中途取消
@@ -51,7 +52,7 @@ $env:BUILD_PYTHON="C:\Users\<你>\AppData\Local\Programs\Python\Python312\python
 python -m pip install -r tests/python/requirements.txt
 python -m pytest tests/python -q
 
-# L2 Java 单测（76 项）
+# L2 Java 单测（84 项）
 .\gradlew.bat testDebugUnitTest
 
 # L3 仪器测试编译校验（实跑需 arm64 设备）
@@ -80,6 +81,7 @@ app/src/main/java/org/smbclient/app/
     TransferRecordStore.java   断点记录（JSON + version）
     DiagnosticsFormatter.java  诊断 JSON -> 逐行中文，纯函数便于单测
   ui/
+    ConnectionSelection.java  下拉框占位项与选中位置映射（纯函数可单测）
     LockFragment.java          解锁 / 首次设置页
     ConnectionFragment.java    连接页（含设置入口与诊断展示）
     BrowserFragment.java       浏览页（含传输）

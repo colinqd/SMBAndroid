@@ -47,6 +47,13 @@
 | F-02 | 解锁凭据无法修改，改密码只能清数据 | `SettingsFragment`（连接页「设置」入口） | **DONE** | 真机：admin/abcd1234 -> 设置页改 colin/newpass123 -> 自动上锁 -> 新密码解锁成功 |
 | S-01 | `servers.json` 中的真实服务器地址、账号、加密密码曾随设备备份落到工作区，有入库风险 | `.gitignore` 追加 `.backup_device/` / `/*.png` / `ui_*.xml` / `commit_msg.tmp` | **DONE** | `git check-ignore -v` 逐条确认；`git grep` 确认源码无真实凭据 |
 
+## P3 — 本轮新增（v2.3）
+
+| ID | 标题 | 位置 | 状态 | 验收依据 |
+|---|---|---|---|---|
+| F-03 | 连接页没有「新建」入口：新建连接只能手工清空表单，容易沿用上一条连接的残留值 | `fragment_connection.xml` 新增 `btnNewConn`；`ConnectionFragment.startNewConnection()` + `clearForm()` | **DONE** | `ConnectionSelectionTest` 8 项 + 真机：点「新建」后五个字段清空、端口回到 445 |
+| U-01 | 连接页控件堆叠：「加载」按钮与下拉框自动回填重复，5 个管理按钮挤成两行，端口/共享名称各占一行，纵向滚动长 | 下拉框首项改为「＋ 新建连接」占位项（`ConnectionSelection`），移除「加载」按钮，端口与共享名称并列为一行两列，按钮归并成「连接/诊断」「保存/删除」两组 | **DONE** | 真机截图核对；`ConnectionSelectionTest` 覆盖占位项与位置映射 |
+
 ---
 
 ## 已知构建告警（非缺陷，记录在案）
