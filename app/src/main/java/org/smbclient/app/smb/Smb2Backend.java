@@ -43,7 +43,15 @@ import java.util.concurrent.TimeUnit;
 public final class Smb2Backend implements SmbBackend {
 
     private static final int CHUNK = 256 * 1024;
+    /** 单次请求的等待上限，保证操作失败时能快速反馈。 */
     private static final int TIMEOUT_SECONDS = 30;
+    /**
+     * 连接空闲读超时。smbj 的常驻读取线程在 SoTimeout 内收不到任何数据
+     * （包括用户浏览目录之间的空闲间隙）就会断开整个连接，导致
+     * "DiskShare has already been closed"。该值必须远大于请求超时，
+     * 覆盖用户在目录页停留的常见时长。
+     */
+    private static final int SO_TIMEOUT_SECONDS = 300;
 
     private final TransferState state = new TransferState();
 
@@ -73,7 +81,7 @@ public final class Smb2Backend implements SmbBackend {
         try {
             SmbConfig config = SmbConfig.builder()
                     .withTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-                    .withSoTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    .withSoTimeout(SO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                     .withDfsEnabled(false)
                     .build();
             client = new SMBClient(config);
@@ -284,52 +292,114 @@ public final class Smb2Backend implements SmbBackend {
     }
 
     private void setClipboard(String operation, String name, boolean directory) {
-        JSONObject obj = new JSONObject();
         try {
-            obj.put("operation", operation);
-            obj.put("filename", name);
-            obj.put("path", SmbPaths.join(currentPath, name));
-            obj.put("is_dir", directory);
-            obj.put("share", shareName);
+            JSONObject item = new JSONObject();
+            item.put("filename", name);
+            item.put("path", SmbPaths.join(currentPath, name));
+            item.put("is_dir", directory);
+
+            // 同操作、同共享时追加（同名去重）；否则重建剪贴板
+            if (clipboard.has("items") && clipboard.optString("operation", "").equals(operation)
+                    && clipboard.optString("share", "").equals(shareName)) {
+                org.json.JSONArray items = clipboard.optJSONArray("items");
+                org.json.JSONArray kept = new org.json.JSONArray();
+                boolean existed = false;
+                if (items != null) {
+                    for (int i = 0; i < items.length(); i++) {
+                        JSONObject existing = items.optJSONObject(i);
+                        if (existing == null) {
+                            continue;
+                        }
+                        if (name.equals(existing.optString("filename", ""))) {
+                            existed = true;
+                            kept.put(item);
+                        } else {
+                            kept.put(existing);
+                        }
+                    }
+                }
+                if (!existed) {
+                    kept.put(item);
+                }
+                clipboard.put("items", kept);
+            } else {
+                org.json.JSONArray items = new org.json.JSONArray();
+                items.put(item);
+                clipboard = new JSONObject();
+                clipboard.put("operation", operation);
+                clipboard.put("share", shareName);
+                clipboard.put("items", items);
+            }
         } catch (Exception ignored) {
-            // put 不会失败
+            // JSON 操作不会失败
         }
-        clipboard = obj;
     }
 
     @Override
     public Result<String> paste() {
-        if (clipboard.length() == 0) {
+        org.json.JSONArray items = clipboard.optJSONArray("items");
+        if (clipboard.length() == 0 || items == null || items.length() == 0) {
             return Result.err("剪贴板为空");
         }
         if (share == null) {
             return Result.err("未选择共享目录");
         }
         String operation = clipboard.optString("operation", "");
-        String srcPath = clipboard.optString("path", "");
-        String filename = clipboard.optString("filename", "");
         String srcShare = clipboard.optString("share", "");
         if (!srcShare.isEmpty() && !srcShare.equals(shareName)) {
             return Result.err("不支持跨共享操作");
         }
-        String dstPath = SmbPaths.join(currentPath, filename);
-        if (SmbPaths.normalize(srcPath).equals(SmbPaths.normalize(dstPath))) {
-            return Result.err("源和目标相同");
-        }
-        try {
-            if ("copy".equals(operation)) {
-                copyEntry(SmbPaths.toSmb(srcPath), SmbPaths.toSmb(dstPath),
-                        clipboard.optBoolean("is_dir", false));
-                return Result.ok("复制成功");
-            } else if ("cut".equals(operation)) {
-                renameEntry(SmbPaths.toSmb(srcPath), SmbPaths.toSmb(dstPath));
-                clipboard = new JSONObject();
-                return Result.ok("移动成功");
-            }
+        String verb = "copy".equals(operation) ? "复制" : "移动";
+        if (!"copy".equals(operation) && !"cut".equals(operation)) {
             return Result.err("未知操作");
-        } catch (Exception e) {
-            return Result.err(("copy".equals(operation) ? "复制失败: " : "移动失败: ") + describe(e));
         }
+
+        int okCount = 0;
+        int skipped = 0;
+        List<String> failures = new ArrayList<>();
+        try {
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item == null) {
+                    continue;
+                }
+                String srcPath = item.optString("path", "");
+                String filename = item.optString("filename", "");
+                String dstPath = SmbPaths.join(currentPath, filename);
+                if (SmbPaths.normalize(srcPath).equals(SmbPaths.normalize(dstPath))) {
+                    skipped++; // 粘贴到原目录，跳过
+                    continue;
+                }
+                try {
+                    if ("copy".equals(operation)) {
+                        copyEntry(SmbPaths.toSmb(srcPath), SmbPaths.toSmb(dstPath),
+                                item.optBoolean("is_dir", false));
+                    } else {
+                        renameEntry(SmbPaths.toSmb(srcPath), SmbPaths.toSmb(dstPath));
+                    }
+                    okCount++;
+                } catch (Exception e) {
+                    failures.add(filename + ": " + describe(e));
+                }
+            }
+        } catch (Exception e) {
+            return Result.err(verb + "失败: " + describe(e));
+        }
+
+        if (failures.isEmpty()) {
+            if (okCount == 0 && skipped > 0) {
+                return Result.err("源和目标相同");
+            }
+            if ("cut".equals(operation)) {
+                clipboard = new JSONObject();
+            }
+            return Result.ok(verb + "完成 " + okCount + " 项");
+        }
+        if (okCount == 0) {
+            return Result.err(verb + "失败: " + String.join("；", failures));
+        }
+        // 部分失败时保留剪贴板，便于重试
+        return Result.ok(verb + "完成 " + okCount + " 项，失败 " + failures.size() + " 项");
     }
 
     @Override

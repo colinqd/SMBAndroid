@@ -64,6 +64,7 @@ public class BrowserFragment extends Fragment {
     private volatile boolean progressRunning;
     private Thread progressThread;
     private volatile boolean cancelRequested;
+    private volatile boolean batchRunning;
 
     private String pendingDownloadName;
     private String pendingDownloadKey;
@@ -103,7 +104,15 @@ public class BrowserFragment extends Fragment {
         binding.lvFiles.setAdapter(adapter);
         binding.lvFiles.setOnItemClickListener((parent, v, position, id) -> onEntryClick(position));
         binding.lvFiles.setOnItemLongClickListener((parent, v, position, id) -> {
-            showFileActions(position);
+            FileEntry entry = adapter.getItem(position);
+            if (entry == null) {
+                return true;
+            }
+            if (adapter.isSelectionMode()) {
+                toggleSelection(entry);
+            } else {
+                enterSelectionMode(entry);
+            }
             return true;
         });
 
@@ -117,6 +126,19 @@ public class BrowserFragment extends Fragment {
         binding.btnPaste.setOnClickListener(v -> paste());
         binding.btnDisconnect.setOnClickListener(v -> disconnect());
         binding.btnCancelTransfer.setOnClickListener(v -> requestCancel());
+        binding.btnSelAll.setOnClickListener(v -> {
+            if (adapter.allSelected()) {
+                adapter.clearSelection();
+            } else {
+                adapter.selectAll();
+            }
+            updateSelectionUi();
+        });
+        binding.btnSelRename.setOnClickListener(v -> renameSelected());
+        binding.btnSelCopy.setOnClickListener(v -> batchClipboard(true));
+        binding.btnSelCut.setOnClickListener(v -> batchClipboard(false));
+        binding.btnSelDelete.setOnClickListener(v -> confirmDeleteSelected());
+        binding.btnSelCancel.setOnClickListener(v -> exitSelection());
 
         setupGestures(view);
 
@@ -159,29 +181,79 @@ public class BrowserFragment extends Fragment {
                 return;
             }
             adapter.submit(result.data());
+            exitSelection();
             refreshClipboard();
         }));
     }
 
     private void openPath(String path) {
-        host.session().navigate(path);
-        loadCurrent();
+        openPath(path, true);
+    }
+
+    /**
+     * 列目录成功后才切换路径与标题；失败时停在原目录，
+     * 避免“标题已变、内容还是旧目录”的错乱显示。
+     *
+     * @param pushHistory true 表示入后退栈（点击目录、上级），false 仅替换当前路径
+     */
+    private void openPath(String path, boolean pushHistory) {
+        final String current = host.session().currentPath();
+        if (path.equals(current)) {
+            return;
+        }
+        loadAndEnter(path, () -> {
+            if (pushHistory) {
+                host.session().navigate(path);
+            } else {
+                host.session().replaceCurrent(path);
+            }
+        });
     }
 
     private void goBack() {
-        if (host.session().goBack() == null) {
+        final String target = host.session().peekBack();
+        if (target == null) {
             host.toast("没有后退历史");
             return;
         }
-        loadCurrent();
+        loadAndEnter(target, () -> host.session().goBack());
     }
 
     private void goForward() {
-        if (host.session().goForward() == null) {
+        final String target = host.session().peekForward();
+        if (target == null) {
             host.toast("没有前进历史");
             return;
         }
-        loadCurrent();
+        loadAndEnter(target, () -> host.session().goForward());
+    }
+
+    /** 先列目录，成功后才提交会话状态并刷新界面；失败时停留在原目录。 */
+    private void loadAndEnter(String path, Runnable commit) {
+        SmbRepository repository = host.repository();
+        if (repository == null) {
+            host.showError("Python 模块未初始化");
+            return;
+        }
+        repository.listDirectory(path).whenComplete((result, error) -> host.ui().post(() -> {
+            if (!isAdded() || binding == null) {
+                return;
+            }
+            if (error != null) {
+                host.showError("打开目录失败: " + error.getMessage());
+                return;
+            }
+            if (result.isError()) {
+                host.showError(result.message());
+                return;
+            }
+            commit.run();
+            adapter.submit(result.data());
+            binding.tvPath.setText(path);
+            updateNavButtons();
+            exitSelection();
+            refreshClipboard();
+        }));
     }
 
     private void goHome() {
@@ -208,8 +280,8 @@ public class BrowserFragment extends Fragment {
                 host.showError(result.message());
                 return;
             }
-            host.session().replaceCurrent(result.data());
-            loadCurrent();
+            // 与点击目录一致：列表成功后才切换路径
+            openPath(result.data(), true);
         }));
     }
 
@@ -282,18 +354,164 @@ public class BrowserFragment extends Fragment {
         if (entry == null) {
             return;
         }
+        if (adapter.isSelectionMode()) {
+            toggleSelection(entry);
+            return;
+        }
         if (entry.directory) {
             openPath(TransferKeys.joinRemote(host.session().currentPath(), entry.filename));
         } else {
-            showFileActions(position);
+            showFileActions(entry);
         }
     }
 
-    private void showFileActions(int position) {
-        final FileEntry entry = adapter.getItem(position);
-        if (entry == null) {
+    // ------------------------------------------------------------------
+    // 多选
+    // ------------------------------------------------------------------
+
+    /** 长按条目进入多选模式，并把该条目选中。 */
+    private void enterSelectionMode(FileEntry entry) {
+        adapter.setSelectionMode(true);
+        adapter.addSelected(entry.filename);
+        binding.layoutSelection.setVisibility(View.VISIBLE);
+        updateSelectionUi();
+    }
+
+    private void exitSelection() {
+        if (!adapter.isSelectionMode() && binding.layoutSelection.getVisibility() != View.VISIBLE) {
             return;
         }
+        adapter.setSelectionMode(false);
+        binding.layoutSelection.setVisibility(View.GONE);
+    }
+
+    private void toggleSelection(FileEntry entry) {
+        adapter.toggleSelected(entry.filename);
+        if (adapter.selectedCount() == 0) {
+            exitSelection();
+            return;
+        }
+        updateSelectionUi();
+    }
+
+    private void updateSelectionUi() {
+        int count = adapter.selectedCount();
+        binding.tvSelectedCount.setText("已选 " + count + " 项");
+        binding.btnSelRename.setEnabled(count == 1);
+        binding.btnSelCopy.setEnabled(count > 0);
+        binding.btnSelCut.setEnabled(count > 0);
+        binding.btnSelDelete.setEnabled(count > 0);
+    }
+
+    private List<FileEntry> selectedTargets() {
+        List<FileEntry> targets = adapter.selectedEntries();
+        if (targets.isEmpty()) {
+            host.toast("请先选择条目");
+        }
+        return targets;
+    }
+
+    private void renameSelected() {
+        List<FileEntry> targets = selectedTargets();
+        if (targets.size() != 1) {
+            return;
+        }
+        showRenameDialog(targets.get(0).filename);
+    }
+
+    /** 批量复制/剪切：逐项写入多项目剪贴板。 */
+    private void batchClipboard(final boolean copy) {
+        final List<FileEntry> targets = selectedTargets();
+        if (targets.isEmpty() || batchRunning) {
+            return;
+        }
+        SmbRepository repository = host.repository();
+        if (repository == null) {
+            return;
+        }
+        batchRunning = true;
+        final int[] okCount = {0};
+        final int[] failCount = {0};
+        java.util.concurrent.CompletableFuture<Result<String>> chain =
+                java.util.concurrent.CompletableFuture.completedFuture(Result.ok("开始"));
+        for (final FileEntry e : targets) {
+            chain = chain.thenCompose(prev -> {
+                java.util.concurrent.CompletableFuture<Result<String>> f = copy
+                        ? repository.copyToClipboard(e.filename, e.directory)
+                        : repository.cutToClipboard(e.filename, e.directory);
+                return f.whenComplete((r, err) -> {
+                    if (err == null && r.isOk()) {
+                        okCount[0]++;
+                    } else {
+                        failCount[0]++;
+                    }
+                });
+            });
+        }
+        chain.whenComplete((last, error) -> host.ui().post(() -> {
+            batchRunning = false;
+            if (!isAdded() || binding == null) {
+                return;
+            }
+            String verb = copy ? "已复制 " : "已剪切 ";
+            if (failCount[0] == 0) {
+                host.toast(verb + okCount[0] + " 项到剪贴板");
+            } else {
+                host.showError(verb + "完成 " + okCount[0] + " 项，失败 " + failCount[0] + " 项");
+            }
+            exitSelection();
+            refreshClipboard();
+        }));
+    }
+
+    private void confirmDeleteSelected() {
+        final List<FileEntry> targets = selectedTargets();
+        if (targets.isEmpty() || batchRunning) {
+            return;
+        }
+        new AlertDialog.Builder(requireContext())
+                .setTitle("确认删除")
+                .setMessage("确定要删除选中的 " + targets.size() + " 项吗？")
+                .setPositiveButton("删除", (dialog, which) -> batchDelete(targets))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void batchDelete(final List<FileEntry> targets) {
+        SmbRepository repository = host.repository();
+        if (repository == null || batchRunning) {
+            return;
+        }
+        batchRunning = true;
+        final int[] failCount = {0};
+        java.util.concurrent.CompletableFuture<Result<String>> chain =
+                java.util.concurrent.CompletableFuture.completedFuture(Result.ok("开始"));
+        for (final FileEntry e : targets) {
+            chain = chain.thenCompose(prev -> repository.remove(e.filename, e.directory)
+                    .whenComplete((r, err) -> {
+                        if (err != null || !r.isOk()) {
+                            failCount[0]++;
+                        }
+                    }));
+        }
+        chain.whenComplete((last, error) -> host.ui().post(() -> {
+            batchRunning = false;
+            if (!isAdded() || binding == null) {
+                return;
+            }
+            int ok = targets.size() - failCount[0];
+            host.toast("删除完成 " + ok + " 项"
+                    + (failCount[0] > 0 ? "，失败 " + failCount[0] + " 项" : ""));
+            exitSelection();
+            loadCurrent();
+        }));
+    }
+
+    // ------------------------------------------------------------------
+    // 文件操作
+    // ------------------------------------------------------------------
+
+    private void showFileActions(FileEntry entry) {
         final String[] options = entry.directory
                 ? new String[]{"打开", "重命名", "复制", "剪切", "删除"}
                 : new String[]{"打开/下载", "断点续传下载", "重命名", "复制", "剪切", "删除"};
@@ -462,13 +680,24 @@ public class BrowserFragment extends Fragment {
                 return;
             }
             JSONObject info = result.isOk() ? result.data() : null;
-            boolean has = info != null && info.length() > 0;
+            org.json.JSONArray items = info == null ? null : info.optJSONArray("items");
+            boolean has = items != null && items.length() > 0;
             binding.btnPaste.setEnabled(has);
             if (has) {
                 String operation = info.optString("operation", "");
-                String filename = info.optString("filename", "");
+                StringBuilder names = new StringBuilder();
+                for (int i = 0; i < items.length() && i < 2; i++) {
+                    if (i > 0) {
+                        names.append("、");
+                    }
+                    names.append(items.optJSONObject(i) == null
+                            ? "?" : items.optJSONObject(i).optString("filename", "?"));
+                }
+                if (items.length() > 2) {
+                    names.append(" 等").append(items.length()).append("项");
+                }
                 binding.tvClipboard.setText("剪贴板: "
-                        + ("copy".equals(operation) ? "复制" : "剪切") + " - " + filename);
+                        + ("copy".equals(operation) ? "复制" : "剪切") + " - " + names);
                 binding.tvClipboard.setVisibility(View.VISIBLE);
             } else {
                 binding.tvClipboard.setVisibility(View.GONE);

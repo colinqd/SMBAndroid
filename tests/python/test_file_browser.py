@@ -183,9 +183,116 @@ def test_clipboard_info_and_clear():
     b.cut_to_clipboard('a.txt', False)
     info = json.loads(b.get_clipboard_info())
     assert info['operation'] == 'cut'
-    assert info['filename'] == 'a.txt'
+    assert info['items'][0]['filename'] == 'a.txt'
     b.clear_clipboard()
     assert b.has_clipboard() is False
+
+
+def test_clipboard_multi_copy_appends_items():
+    b = make_browser()
+    b.current_path = '/src'
+    out1 = json.loads(b.copy_to_clipboard('a.txt', False))
+    out2 = json.loads(b.copy_to_clipboard('b.txt', False))
+    assert '已复制 a.txt 到剪贴板' in out1[1]
+    assert '共 2 项' in out2[1]
+    info = json.loads(b.get_clipboard_info())
+    assert info['operation'] == 'copy'
+    assert [x['filename'] for x in info['items']] == ['a.txt', 'b.txt']
+
+
+def test_clipboard_same_name_deduplicated():
+    b = make_browser()
+    b.current_path = '/'
+    b.copy_to_clipboard('a.txt', False)
+    b.copy_to_clipboard('a.txt', False)
+    info = json.loads(b.get_clipboard_info())
+    assert len(info['items']) == 1
+
+
+def test_clipboard_switching_operation_rebuilds_clipboard():
+    b = make_browser()
+    b.current_path = '/'
+    b.copy_to_clipboard('a.txt', False)
+    b.cut_to_clipboard('b.txt', True)
+    info = json.loads(b.get_clipboard_info())
+    assert info['operation'] == 'cut'
+    assert [x['filename'] for x in info['items']] == ['b.txt']
+
+
+def test_clipboard_multi_paste_copies_each_item():
+    b = make_browser()
+    b.current_path = '/src'
+    b.copy_to_clipboard('a.txt', False)
+    b.copy_to_clipboard('sub', True)
+    b.current_path = '/dst'
+    out = json.loads(b.paste_from_clipboard())
+    assert out[0] is True
+    assert '2 项' in out[1]
+    assert b.conn_manager.calls == [
+        ('copy', '/src/a.txt', '/dst/a.txt'),
+        ('copy', '/src/sub', '/dst/sub'),
+    ]
+    # 复制后剪贴板保留
+    assert b.has_clipboard() is True
+
+
+def test_clipboard_multi_cut_paste_clears_clipboard():
+    b = make_browser()
+    b.current_path = '/src'
+    b.cut_to_clipboard('a.txt', False)
+    b.cut_to_clipboard('b.txt', False)
+    b.current_path = '/dst'
+    out = json.loads(b.paste_from_clipboard())
+    assert out[0] is True
+    assert len(b.conn_manager.calls) == 2
+    assert b.has_clipboard() is False
+
+
+def test_clipboard_paste_all_same_dir_rejected():
+    b = make_browser()
+    b.current_path = '/'
+    b.copy_to_clipboard('a.txt', False)
+    out = json.loads(b.paste_from_clipboard())
+    assert out[0] is False
+    assert '源和目标相同' in out[1]
+
+
+# ---------- 目录加载失败处理 ----------
+
+class RaisingManager(FakeManager):
+    def list_path(self, share, path):
+        raise RuntimeError('Path not found')
+
+
+def test_load_path_failure_keeps_previous_path():
+    b = FileBrowser()
+    b.set_connection(RaisingManager())
+    b.current_path = '/ok'
+    files = b.load_path('/broken')
+    assert files == []
+    assert b.current_path == '/ok'
+    assert b.is_last_load_ok() is False
+
+
+def test_navigate_up_failure_keeps_current_path():
+    b = FileBrowser()
+    b.set_connection(RaisingManager())
+    b.current_path = '/a/b'
+    b.navigate_up()
+    assert b.current_path == '/a/b'
+    assert b.is_last_load_ok() is False
+
+
+def test_load_path_success_sets_ok_flag():
+    b = make_browser([FakeEntry('a.txt')])
+    b.load_path('/')
+    assert b.is_last_load_ok() is True
+
+
+def test_load_path_without_connection_reports_not_ok():
+    b = FileBrowser()
+    b.load_path('/')
+    assert b.is_last_load_ok() is False
 
 
 def test_operations_require_connection():

@@ -72,4 +72,39 @@
         <item name="android:progressTint">@color/primary</item>
         <item name="android:progressBackgroundTint">@color/divider</item>
     </style>
+
+    <!-- 连接页专用紧凑样式，避免影响浏览页、设置页等其他页面。 -->
+    <style name="ButtonPrimary.Compact" parent="ButtonPrimary">
+        <item name="android:textSize">@dimen/text_size_compact</item>
+        <item name="android:minHeight">@dimen/button_height_compact</item>
+        <item name="android:paddingStart">@dimen/padding_small</item>
+        <item name="android:paddingEnd">@dimen/padding_small</item>
+    </style>
+
+    <style name="ButtonSecondary.Compact" parent="ButtonSecondary">
+        <item name="android:textSize">@dimen/text_size_compact</item>
+        <item name="android:minHeight">@dimen/button_height_compact</item>
+        <item name="android:paddingStart">@dimen/padding_small</item>
+        <item name="android:paddingEnd">@dimen/padding_small</item>
+    </style>
+
+    <style name="EditTextStyle.Compact" parent="EditTextStyle">
+        <item name="android:textSize">@dimen/text_size_compact</item>
+        <item name="android:minHeight">@dimen/edittext_height_compact</item>
+        <item name="android:paddingStart">@dimen/padding_small</item>
+        <item name="android:paddingEnd">@dimen/padding_small</item>
+    </style>
+
+    <style name="TitleText.Compact" parent="TitleText">
+        <item name="android:textSize">@dimen/text_size_large</item>
+    </style>
+
+    <style name="SubtitleText.Compact" parent="SubtitleText">
+        <item name="android:textSize">@dimen/text_size_small</item>
+    </style>
+
+    <style name="StatusText.Compact" parent="StatusText">
+        <item name="android:textSize">@dimen/text_size_small</item>
+        <item name="android:paddingBottom">@dimen/padding_small</item>
+    </style>
 </resources>

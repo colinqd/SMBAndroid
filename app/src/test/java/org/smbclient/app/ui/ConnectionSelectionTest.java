@@ -9,22 +9,22 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** {@link ConnectionSelection} 的纯逻辑测试（“新建”占位项与位置映射）。 */
+/** {@link ConnectionSelection} 的纯逻辑测试（占位项与位置映射）。 */
 public class ConnectionSelectionTest {
 
     @Test
-    public void buildItemsWithoutNamesOnlyContainsNewItem() {
+    public void buildItemsWithoutNamesOnlyContainsPlaceholder() {
         List<String> items = ConnectionSelection.buildItems(null);
         assertEquals(1, items.size());
-        assertEquals(ConnectionSelection.NEW_LABEL, items.get(0));
+        assertEquals(ConnectionSelection.PLACEHOLDER_LABEL, items.get(0));
     }
 
     @Test
-    public void buildItemsPutsNewItemFirstAndSortsNames() {
+    public void buildItemsPutsPlaceholderFirstAndSortsNames() {
         List<String> items = ConnectionSelection.buildItems(
                 Arrays.asList("office", "Home", "lab"));
         assertEquals(4, items.size());
-        assertEquals(ConnectionSelection.NEW_LABEL, items.get(0));
+        assertEquals(ConnectionSelection.PLACEHOLDER_LABEL, items.get(0));
         assertEquals("Home", items.get(1));
         assertEquals("lab", items.get(2));
         assertEquals("office", items.get(3));
@@ -45,7 +45,7 @@ public class ConnectionSelectionTest {
     }
 
     @Test
-    public void nameAtReturnsNullForNewItemPosition() {
+    public void nameAtReturnsNullForPlaceholderPosition() {
         List<String> items = ConnectionSelection.buildItems(Arrays.asList("nas"));
         assertNull(ConnectionSelection.nameAt(items, 0));
         assertEquals("nas", ConnectionSelection.nameAt(items, 1));
@@ -67,10 +67,10 @@ public class ConnectionSelectionTest {
     }
 
     @Test
-    public void positionOfFallsBackToNewItem() {
+    public void positionOfFallsBackToPlaceholder() {
         List<String> items = ConnectionSelection.buildItems(Arrays.asList("nas"));
         assertEquals(0, ConnectionSelection.positionOf(items, "missing"));
         assertEquals(0, ConnectionSelection.positionOf(items, null));
-        assertEquals(0, ConnectionSelection.positionOf(items, ConnectionSelection.NEW_LABEL));
+        assertEquals(0, ConnectionSelection.positionOf(items, ConnectionSelection.PLACEHOLDER_LABEL));
     }
 }

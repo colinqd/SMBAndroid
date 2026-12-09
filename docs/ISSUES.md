@@ -65,6 +65,16 @@
 | F-08 | SMB1 下无效共享名仍会进入浏览页 | `PythonSmbBackend.setShare()` 消费 Python 返回值 | **DONE** | 打开共享失败时停留在原页并提示 |
 | U-02 | 打开共享失败后状态已显示「未连接」却仍跳转浏览页 | `ConnectionFragment` 处理 `setShare` 错误 | **DONE** | 真机：错误共享名时不进入浏览页 |
 
+## P5 — 本轮新增（v2.5 · 文件管理页优化与连接稳定性）
+
+| ID | 标题 | 位置 | 状态 | 验收依据 |
+|---|---|---|---|---|
+| F-09 | SMB2/3 连接空闲约 30 秒后被断开，下次操作报「DiskShare has already been closed」，表现为点击次级目录失败 | 根因：smbj 常驻读取线程阻塞在 `read()`，`SoTimeout=30s` 到期即抛 SocketTimeoutException → TransportException → smbj 关闭整个连接；用户浏览目录的间隙远超 30 秒。`Smb2Backend` 将空闲读超时（SoTimeout 300s）与请求超时（30s）分离 | **DONE** | 反编译 smbj 0.15.0 `PacketReader`/`DirectTcpPacketReader` 确认链路；`IdleProbe` 证明服务器不踢空闲连接；复测待真机 |
+| F-10 | 点击次级目录失败后，路径标题与列表内容错乱：UI 先改路径后加载，加载失败时标题已是新目录而列表仍是旧内容 | `BrowserFragment` 重构为原子导航 `loadAndEnter(path, commit)`：先 `listDirectory`，成功后才提交 `SessionState` / 刷新列表；`navigateUp` / `goBack` / `goForward` 同样先验证再提交；`SessionState` 新增 `peekBack/peekForward` | **DONE** | `SessionStateTest` 新增 peek 用例；真机：进入 sub1 → 上级 → 后退 → 前进全程标题与列表一致 |
+| F-11 | SMB1 后端把「列出目录失败」吞成空列表，UI 静默显示空目录 | `file_browser.py` 的 `load_path` 只在成功时更新 `current_path`，新增 `is_last_load_ok()`；`PythonSmbBackend.listDirectory/navigateUp` 检查该标志并返回明确错误 | **DONE** | pytest 新增 4 项失败传播用例 |
+| F-12 | 多文件处理需逐个复制 / 剪切 / 删除，剪贴板一次只存一项 | 长按进入多选模式（`FileListAdapter.selectionMode`）：点选切换、全选、批量复制 / 剪切 / 删除 / 重命名；`Smb2Backend` 与 `file_browser.py` 剪贴板升级为多条目（items 数组、同名去重、跨操作重建），粘贴逐项执行并汇总「完成 N 项，失败 M 项」 | **DONE** | `Smb2BackendTest` 新增 6 项、pytest 新增 6 项；真机：长按 → 选 2 个文件 → 复制 → 进入 sub1 → 粘贴成功 |
+| U-03 | 文件管理页按钮过大、单行挤不下、纵向空间浪费 | `fragment_browser.xml` 重排为两行紧凑按钮（后退/前进/上级/主页 + 刷新/新建/上传/粘贴/断开），样式从 `.Connection` 系列派生 `.Compact` 系列，新增多选操作栏（默认隐藏） | **DONE** | 真机核对两行布局与多选操作栏显隐 |
+
 ---
 
 ## 已知构建告警（非缺陷，记录在案）
@@ -88,6 +98,7 @@
 - Phase 4：4 / 4 完成（T4.1 测试源集、T4.2 Python 66 项、T4.3 Java 52 项、T4.4 GitHub Actions CI）
 - v2.2：4 / 4 完成（诊断结果可读化、密码解密失败修复、敏感文件不入库、启动解锁 + 设置页改账号）；门禁 `clean assembleDebug testDebugUnitTest assembleDebugAndroidTest` 一次通过，Java 76 项 / Python 66 项全绿
 - v2.4：6 / 6 完成（SMB2/3 后端、协议持久化、手动共享名、状态码中文化、SMB1 共享名校验、共享打开失败不跳转）；Java 115 项 / Python 67 项全绿；217 真机对接 SMB 2.1 测试服务器验证通过
+- v2.5：5 / 5 完成（空闲断连修复、原子导航、SMB1 错误传播、多选批量操作与多条目剪贴板、紧凑布局）；Java 122 项 / Python 77 项全绿；真机验证部分通过（导航/多选/复制已过，空闲稳定性与粘贴删除清理待设备恢复后复测）
 - 仪器测试：`app/src/androidTest/` 3 项锁屏冒烟用例，已通过 `assembleDebugAndroidTest` 编译校验
 
 ## 残留事项

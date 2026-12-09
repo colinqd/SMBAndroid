@@ -61,6 +61,20 @@ public class SessionStateTest {
     }
 
     @Test
+    public void peekReturnsTargetWithoutChangingState() {
+        assertNull(state.peekBack());
+        assertNull(state.peekForward());
+        state.navigate("/a");
+        assertEquals("/", state.peekBack());
+        assertEquals("/a", state.currentPath()); // peek 不改变当前路径
+        assertTrue(state.canGoBack());
+        state.goBack();
+        assertEquals("/a", state.peekForward());
+        assertEquals("/", state.currentPath());
+        assertEquals("/a", state.goForward());
+    }
+
+    @Test
     public void deepNavigationChain() {
         state.navigate("/a");
         state.navigate("/a/b");

@@ -120,7 +120,7 @@ public class ConnectionFragment extends Fragment {
         binding.etServerIp.requestFocus();
     }
 
-    /** 下拉框选中项变化：位置 0 为「新建」，其余为已保存连接。 */
+    /** 下拉框选中项变化：位置 0 为占位项，其余为已保存连接；新建统一走「新建」按钮。 */
     private void onConnectionPicked(int position) {
         String name = ConnectionSelection.nameAt(spinnerItems, position);
         if (name == null) {

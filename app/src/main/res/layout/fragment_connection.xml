@@ -12,7 +12,7 @@
 
         <TextView
             android:id="@+id/tvStatus"
-            style="@style/StatusText"
+            style="@style/StatusText.Compact"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="未连接" />
@@ -30,19 +30,20 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/margin_medium"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:padding="@dimen/padding_small">
 
             <TextView
-                style="@style/TitleText"
+                style="@style/TitleText.Compact"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="连接服务器" />
 
             <TextView
-                style="@style/SubtitleText"
+                style="@style/SubtitleText.Compact"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/margin_medium"
+                android:layout_marginTop="@dimen/margin_small"
                 android:text="选择已保存的连接，或点「新建」填写新的服务器" />
 
             <LinearLayout
@@ -60,7 +61,7 @@
 
                 <Button
                     android:id="@+id/btnNewConn"
-                    style="@style/ButtonSecondary"
+                    style="@style/ButtonSecondary.Compact"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="@dimen/margin_small"
@@ -68,15 +69,15 @@
             </LinearLayout>
 
             <TextView
-                style="@style/SubtitleText"
+                style="@style/SubtitleText.Compact"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/margin_medium"
+                android:layout_marginTop="@dimen/margin_small"
                 android:text="服务器IP" />
 
             <EditText
                 android:id="@+id/etServerIp"
-                style="@style/EditTextStyle"
+                style="@style/EditTextStyle.Compact"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/margin_small"
@@ -97,14 +98,14 @@
                     android:orientation="vertical">
 
                     <TextView
-                        style="@style/SubtitleText"
+                        style="@style/SubtitleText.Compact"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="端口" />
 
                     <EditText
                         android:id="@+id/etPort"
-                        style="@style/EditTextStyle"
+                        style="@style/EditTextStyle.Compact"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/margin_small"
@@ -122,14 +123,14 @@
                     android:orientation="vertical">
 
                     <TextView
-                        style="@style/SubtitleText"
+                        style="@style/SubtitleText.Compact"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="共享名称（可选）" />
 
                     <EditText
                         android:id="@+id/etShareName"
-                        style="@style/EditTextStyle"
+                        style="@style/EditTextStyle.Compact"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/margin_small"
@@ -140,10 +141,10 @@
             </LinearLayout>
 
             <TextView
-                style="@style/SubtitleText"
+                style="@style/SubtitleText.Compact"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/margin_medium"
+                android:layout_marginTop="@dimen/margin_small"
                 android:text="协议" />
 
             <Spinner
@@ -153,15 +154,15 @@
                 android:layout_marginTop="@dimen/margin_small" />
 
             <TextView
-                style="@style/SubtitleText"
+                style="@style/SubtitleText.Compact"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/margin_medium"
+                android:layout_marginTop="@dimen/margin_small"
                 android:text="用户名" />
 
             <EditText
                 android:id="@+id/etUsername"
-                style="@style/EditTextStyle"
+                style="@style/EditTextStyle.Compact"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/margin_small"
@@ -170,15 +171,15 @@
                 android:inputType="text" />
 
             <TextView
-                style="@style/SubtitleText"
+                style="@style/SubtitleText.Compact"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/margin_medium"
+                android:layout_marginTop="@dimen/margin_small"
                 android:text="密码" />
 
             <EditText
                 android:id="@+id/etPassword"
-                style="@style/EditTextStyle"
+                style="@style/EditTextStyle.Compact"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/margin_small"
@@ -189,12 +190,12 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/margin_large"
+                android:layout_marginTop="@dimen/margin_medium"
                 android:orientation="horizontal">
 
                 <Button
                     android:id="@+id/btnConnect"
-                    style="@style/ButtonPrimary"
+                    style="@style/ButtonPrimary.Compact"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -202,7 +203,7 @@
 
                 <Button
                     android:id="@+id/btnDiagnose"
-                    style="@style/ButtonSecondary"
+                    style="@style/ButtonSecondary.Compact"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="@dimen/margin_small"
@@ -218,7 +219,7 @@
 
                 <Button
                     android:id="@+id/btnSaveConn"
-                    style="@style/ButtonSecondary"
+                    style="@style/ButtonSecondary.Compact"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -226,7 +227,7 @@
 
                 <Button
                     android:id="@+id/btnDeleteConn"
-                    style="@style/ButtonSecondary"
+                    style="@style/ButtonSecondary.Compact"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="@dimen/margin_small"
@@ -236,10 +237,10 @@
 
             <Button
                 android:id="@+id/btnSettings"
-                style="@style/ButtonSecondary"
+                style="@style/ButtonSecondary.Compact"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/margin_medium"
+                android:layout_marginTop="@dimen/margin_small"
                 android:text="设置" />
         </LinearLayout>
     </LinearLayout>

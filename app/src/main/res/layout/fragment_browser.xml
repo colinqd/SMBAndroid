@@ -3,42 +3,54 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="@dimen/padding_medium">
+    android:padding="@dimen/padding_small">
 
     <TextView
         android:id="@+id/tvPath"
         style="@style/PathText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:ellipsize="middle"
+        android:singleLine="true"
         android:text="/" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/margin_small"
         android:orientation="horizontal">
 
         <Button
             android:id="@+id/btnBack"
-            style="@style/ButtonSecondary"
+            style="@style/ButtonSecondary.Compact"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:enabled="false"
-            android:text="◀ 后退" />
+            android:text="后退" />
 
         <Button
             android:id="@+id/btnForward"
-            style="@style/ButtonSecondary"
+            style="@style/ButtonSecondary.Compact"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/margin_small"
             android:layout_weight="1"
             android:enabled="false"
-            android:text="前进 ▶" />
+            android:text="前进" />
+
+        <Button
+            android:id="@+id/btnUp"
+            style="@style/ButtonSecondary.Compact"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/margin_small"
+            android:layout_weight="1"
+            android:text="上级" />
 
         <Button
             android:id="@+id/btnHome"
-            style="@style/ButtonPrimary"
+            style="@style/ButtonPrimary.Compact"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/margin_small"
@@ -53,49 +65,34 @@
         android:orientation="horizontal">
 
         <Button
-            android:id="@+id/btnUp"
-            style="@style/ButtonSecondary"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="上级" />
-
-        <Button
             android:id="@+id/btnRefresh"
-            style="@style/ButtonSecondary"
+            style="@style/ButtonSecondary.Compact"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/margin_small"
             android:layout_weight="1"
             android:text="刷新" />
 
         <Button
             android:id="@+id/btnNewDir"
-            style="@style/ButtonSecondary"
+            style="@style/ButtonSecondary.Compact"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/margin_small"
             android:layout_weight="1"
             android:text="新建" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/margin_small"
-        android:orientation="horizontal">
 
         <Button
             android:id="@+id/btnUpload"
-            style="@style/ButtonPrimary"
+            style="@style/ButtonSecondary.Compact"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/margin_small"
             android:layout_weight="1"
             android:text="上传" />
 
         <Button
             android:id="@+id/btnPaste"
-            style="@style/ButtonSecondary"
+            style="@style/ButtonSecondary.Compact"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/margin_small"
@@ -105,12 +102,95 @@
 
         <Button
             android:id="@+id/btnDisconnect"
-            style="@style/ButtonSecondary"
+            style="@style/ButtonSecondary.Compact"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/margin_small"
             android:layout_weight="1"
             android:text="断开" />
+    </LinearLayout>
+
+    <!-- 多选操作栏：长按条目进入多选模式后显示 -->
+    <LinearLayout
+        android:id="@+id/layoutSelection"
+        style="@style/CardView"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/margin_small"
+        android:orientation="vertical"
+        android:padding="@dimen/padding_small"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvSelectedCount"
+            style="@style/SubtitleText.Compact"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="已选 0 项" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/margin_small"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnSelAll"
+                style="@style/ButtonSecondary.Compact"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="全选" />
+
+            <Button
+                android:id="@+id/btnSelRename"
+                style="@style/ButtonSecondary.Compact"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/margin_small"
+                android:layout_weight="1"
+                android:enabled="false"
+                android:text="重命名" />
+
+            <Button
+                android:id="@+id/btnSelCopy"
+                style="@style/ButtonSecondary.Compact"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/margin_small"
+                android:layout_weight="1"
+                android:enabled="false"
+                android:text="复制" />
+
+            <Button
+                android:id="@+id/btnSelCut"
+                style="@style/ButtonSecondary.Compact"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/margin_small"
+                android:layout_weight="1"
+                android:enabled="false"
+                android:text="剪切" />
+
+            <Button
+                android:id="@+id/btnSelDelete"
+                style="@style/ButtonSecondary.Compact"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/margin_small"
+                android:layout_weight="1"
+                android:enabled="false"
+                android:text="删除" />
+
+            <Button
+                android:id="@+id/btnSelCancel"
+                style="@style/ButtonPrimary.Compact"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/margin_small"
+                android:layout_weight="1"
+                android:text="取消" />
+        </LinearLayout>
     </LinearLayout>
 
     <TextView
@@ -149,22 +229,16 @@
 
         <Button
             android:id="@+id/btnCancelTransfer"
-            style="@style/ButtonSecondary"
+            style="@style/ButtonSecondary.Compact"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="取消" />
     </LinearLayout>
 
-    <TextView
-        style="@style/SubtitleText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/margin_small"
-        android:text="文件列表" />
-
     <ListView
         android:id="@+id/lvFiles"
         android:layout_width="match_parent"
         android:layout_height="0dp"
+        android:layout_marginTop="@dimen/margin_small"
         android:layout_weight="1" />
 </LinearLayout>

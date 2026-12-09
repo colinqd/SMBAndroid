@@ -57,6 +57,9 @@ public final class PythonSmbBackend implements SmbBackend {
     @Override
     public Result<List<FileEntry>> listDirectory(String path) {
         fileBrowser.callAttr("load_path", path);
+        if (!fileBrowser.callAttr("is_last_load_ok").toBoolean()) {
+            return Result.err("列出目录失败: 目录不存在或服务器返回错误");
+        }
         String json = fileBrowser.callAttr("get_current_files_json").toString();
         return Result.ok(FileEntry.listFromJson(json));
     }
@@ -64,6 +67,9 @@ public final class PythonSmbBackend implements SmbBackend {
     @Override
     public Result<String> navigateUp() {
         fileBrowser.callAttr("navigate_up");
+        if (!fileBrowser.callAttr("is_last_load_ok").toBoolean()) {
+            return Result.err("返回上级失败: 目录不存在或服务器返回错误");
+        }
         return Result.ok(fileBrowser.callAttr("get_current_path").toString());
     }
 

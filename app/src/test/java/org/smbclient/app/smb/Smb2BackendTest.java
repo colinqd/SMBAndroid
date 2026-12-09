@@ -41,4 +41,64 @@ public class Smb2BackendTest {
         assertNull(Smb2Backend.statusText(null));
         assertNull(Smb2Backend.statusText(NtStatus.STATUS_SUCCESS));
     }
+
+    // ------------------------------------------------------------------
+    // 多项目剪贴板（不依赖网络连接）
+    // ------------------------------------------------------------------
+
+    @Test
+    public void copyToClipboardAppendsItemsOfSameOperation() {
+        Smb2Backend backend = new Smb2Backend();
+        backend.copyToClipboard("a.txt", false);
+        backend.copyToClipboard("b.txt", true);
+
+        org.json.JSONObject info = backend.clipboard().data();
+        assertEquals("copy", info.optString("operation"));
+        assertEquals(2, info.optJSONArray("items").length());
+        assertEquals("a.txt", info.optJSONArray("items").optJSONObject(0).optString("filename"));
+        assertEquals("/b.txt", info.optJSONArray("items").optJSONObject(1).optString("path"));
+    }
+
+    @Test
+    public void copyToClipboardDeduplicatesSameName() {
+        Smb2Backend backend = new Smb2Backend();
+        backend.copyToClipboard("a.txt", false);
+        backend.copyToClipboard("a.txt", false);
+        assertEquals(1, backend.clipboard().data().optJSONArray("items").length());
+    }
+
+    @Test
+    public void cutToClipboardRebuildsClipboardWithNewOperation() {
+        Smb2Backend backend = new Smb2Backend();
+        backend.copyToClipboard("a.txt", false);
+        backend.cutToClipboard("b.txt", true);
+
+        org.json.JSONObject info = backend.clipboard().data();
+        assertEquals("cut", info.optString("operation"));
+        assertEquals(1, info.optJSONArray("items").length());
+        assertEquals("b.txt", info.optJSONArray("items").optJSONObject(0).optString("filename"));
+    }
+
+    @Test
+    public void pasteWithoutShareReportsErrorAndKeepsClipboard() {
+        Smb2Backend backend = new Smb2Backend();
+        backend.copyToClipboard("a.txt", false);
+        org.smbclient.app.smb.Result<String> result = backend.paste();
+        assertNull(result.data());
+        assertEquals(1, backend.clipboard().data().optJSONArray("items").length());
+    }
+
+    @Test
+    public void pasteEmptyClipboardReportsEmpty() {
+        Smb2Backend backend = new Smb2Backend();
+        assertNull(backend.paste().data());
+    }
+
+    @Test
+    public void clearClipboardEmptiesItems() {
+        Smb2Backend backend = new Smb2Backend();
+        backend.copyToClipboard("a.txt", false);
+        backend.clearClipboard();
+        assertEquals(0, backend.clipboard().data().length());
+    }
 }

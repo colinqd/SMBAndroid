@@ -73,6 +73,16 @@ public final class SessionState {
         return currentPath;
     }
 
+    /** @return 回退目标路径，但不改变任何状态；无历史时返回 null */
+    public String peekBack() {
+        return back.isEmpty() ? null : back.peek();
+    }
+
+    /** @return 前进目标路径，但不改变任何状态；无历史时返回 null */
+    public String peekForward() {
+        return forward.isEmpty() ? null : forward.peek();
+    }
+
     public void clearHistory() {
         back.clear();
         forward.clear();
