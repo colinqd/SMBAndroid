@@ -27,6 +27,7 @@ import org.json.JSONObject;
 import org.smbclient.app.FileListAdapter;
 import org.smbclient.app.MainActivity;
 import org.smbclient.app.databinding.FragmentBrowserBinding;
+import org.smbclient.app.smb.ConnectionErrors;
 import org.smbclient.app.smb.FileEntry;
 import org.smbclient.app.smb.MimeTypes;
 import org.smbclient.app.smb.Result;
@@ -65,6 +66,9 @@ public class BrowserFragment extends Fragment {
     private Thread progressThread;
     private volatile boolean cancelRequested;
     private volatile boolean batchRunning;
+
+    /** 断线重连对话框是否正在显示，防止连续失败时叠加多个对话框。 */
+    private boolean reconnectDialogShowing;
 
     private String pendingDownloadName;
     private String pendingDownloadKey;
@@ -173,11 +177,15 @@ public class BrowserFragment extends Fragment {
                 return;
             }
             if (error != null) {
-                host.showError("加载目录失败: " + error.getMessage());
+                if (!offerReconnect(error.getMessage(), path, null)) {
+                    host.showError("加载目录失败: " + error.getMessage());
+                }
                 return;
             }
             if (result.isError()) {
-                host.showError(result.message());
+                if (!offerReconnect(result.message(), path, null)) {
+                    host.showError(result.message());
+                }
                 return;
             }
             adapter.submit(result.data());
@@ -240,11 +248,15 @@ public class BrowserFragment extends Fragment {
                 return;
             }
             if (error != null) {
-                host.showError("打开目录失败: " + error.getMessage());
+                if (!offerReconnect(error.getMessage(), path, commit)) {
+                    host.showError("打开目录失败: " + error.getMessage());
+                }
                 return;
             }
             if (result.isError()) {
-                host.showError(result.message());
+                if (!offerReconnect(result.message(), path, commit)) {
+                    host.showError(result.message());
+                }
                 return;
             }
             commit.run();
@@ -253,6 +265,66 @@ public class BrowserFragment extends Fragment {
             updateNavButtons();
             exitSelection();
             refreshClipboard();
+        }));
+    }
+
+    /**
+     * 连接类错误时弹「重新连接」对话框，复用最近一次连接参数一键重连。
+     *
+     * @return true 表示已弹出重连对话框（调用方不必再 showError）
+     */
+    private boolean offerReconnect(String message, String path, Runnable commit) {
+        SmbRepository repository = host.repository();
+        if (repository == null
+                || !ConnectionErrors.isLost(message)
+                || !repository.hasActiveConnection()
+                || reconnectDialogShowing) {
+            return false;
+        }
+        reconnectDialogShowing = true;
+        new AlertDialog.Builder(requireContext())
+                .setTitle("连接已断开")
+                .setMessage("与服务器的连接已断开。\n\n" + message)
+                .setCancelable(false)
+                .setPositiveButton("重新连接", (dialog, which) -> {
+                    reconnectDialogShowing = false;
+                    doReconnect(path, commit);
+                })
+                .setNegativeButton("取消", (dialog, which) -> reconnectDialogShowing = false)
+                .show();
+        return true;
+    }
+
+    /** 重连成功后回到用户操作失败时所在的目录；失败则回连接页并说明原因。 */
+    private void doReconnect(String path, Runnable commit) {
+        SmbRepository repository = host.repository();
+        if (repository == null) {
+            return;
+        }
+        java.util.concurrent.CompletableFuture<Result<String>> future = repository.reconnect();
+        if (future == null) {
+            host.handleDisconnected();
+            return;
+        }
+        future.whenComplete((result, error) -> host.ui().post(() -> {
+            if (!isAdded()) {
+                return;
+            }
+            if (error != null || result == null || result.isError()) {
+                String detail = error != null ? error.getMessage() : result.message();
+                host.showError("重新连接失败: " + detail);
+                host.handleDisconnected();
+                return;
+            }
+            host.toast("重新连接成功");
+            if (repository.currentShare().isEmpty()) {
+                // 连接时未指定共享，走共享选择流程
+                host.showShares();
+            } else if (commit != null) {
+                loadAndEnter(path, commit);
+            } else {
+                loadCurrent();
+            }
         }));
     }
 

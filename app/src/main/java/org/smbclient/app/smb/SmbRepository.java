@@ -38,6 +38,9 @@ public final class SmbRepository {
     /** 当前生效的后端。连接前默认 SMB1 后端（不影响任何操作，因为未连接时会报错）。 */
     private volatile SmbBackend active;
 
+    /** 最近一次成功连接的参数快照，供断线一键重连；断开时清除。 */
+    private volatile ActiveConnection activeConnection;
+
     private final ExecutorService pool = Executors.newFixedThreadPool(POOL_SIZE);
 
     /**
@@ -86,29 +89,56 @@ public final class SmbRepository {
             final String mode = protocol == null ? SmbProtocol.AUTO : protocol;
             final int portNumber = parsePort(port);
 
+            Result<String> result;
             if (SmbProtocol.forceSmb1(mode)) {
                 disconnectOther(pythonBackend);
                 active = pythonBackend;
-                return connectWith(pythonBackend, ip, portNumber, user, password, share);
+                result = connectWith(pythonBackend, ip, portNumber, user, password, share);
+            } else {
+                Result<String> smb2 = connectWith(smb2Backend, ip, portNumber, user, password, share);
+                if (smb2.isOk()) {
+                    disconnectOther(smb2Backend);
+                    active = smb2Backend;
+                    result = smb2;
+                } else if (!SmbProtocol.allowSmb1Fallback(mode)) {
+                    result = smb2;
+                } else {
+                    Result<String> smb1 = connectWith(pythonBackend, ip, portNumber, user, password, share);
+                    if (smb1.isOk()) {
+                        active = pythonBackend;
+                        result = Result.ok(smb1.message() + "（已回退到 SMB1 兼容模式）");
+                    } else {
+                        result = Result.err(smb2.message() + "\nSMB1 回退也失败: " + smb1.message());
+                    }
+                }
             }
-
-            Result<String> smb2 = connectWith(smb2Backend, ip, portNumber, user, password, share);
-            if (smb2.isOk()) {
-                disconnectOther(smb2Backend);
-                active = smb2Backend;
-                return smb2;
+            if (result.isOk()) {
+                String shareNow = currentShare();
+                activeConnection = ActiveConnection.of(ip, port, user, password,
+                        shareNow.isEmpty() ? share : shareNow, mode);
             }
-            if (!SmbProtocol.allowSmb1Fallback(mode)) {
-                return smb2;
-            }
-
-            Result<String> smb1 = connectWith(pythonBackend, ip, portNumber, user, password, share);
-            if (smb1.isOk()) {
-                active = pythonBackend;
-                return Result.ok(smb1.message() + "（已回退到 SMB1 兼容模式）");
-            }
-            return Result.err(smb2.message() + "\nSMB1 回退也失败: " + smb1.message());
+            return result;
         });
+    }
+
+    /**
+     * 用最近一次成功连接的参数一键重连。
+     *
+     * @return 重连 future；没有可复用的连接参数（从未连接或已断开）时返回 null
+     */
+    public CompletableFuture<Result<String>> reconnect() {
+        ActiveConnection snapshot = activeConnection;
+        if (snapshot == null || !snapshot.reconnectable()) {
+            return null;
+        }
+        return connect(snapshot.ip(), snapshot.port(), snapshot.user(),
+                snapshot.password(), snapshot.share(), snapshot.protocol());
+    }
+
+    /** 是否存在可复用的连接参数（连接过且未主动断开）。 */
+    public boolean hasActiveConnection() {
+        ActiveConnection snapshot = activeConnection;
+        return snapshot != null && snapshot.reconnectable();
     }
 
     private Result<String> connectWith(SmbBackend backend, String ip, int port, String user,
@@ -151,7 +181,14 @@ public final class SmbRepository {
     }
 
     public CompletableFuture<Result<String>> setShare(final String share) {
-        return submitGated(() -> active.setShare(share));
+        return submitGated(() -> {
+            Result<String> result = active.setShare(share);
+            // 连接时未指定共享、之后手动打开共享的场景，也要把共享名记进重连快照
+            if (result.isOk() && activeConnection != null) {
+                activeConnection = activeConnection.withShare(share);
+            }
+            return result;
+        });
     }
 
     /** 网络诊断：不碰 SMB 连接，因此不加闸门，传输期间也能跑。 */
@@ -169,6 +206,7 @@ public final class SmbRepository {
             safeDisconnect(pythonBackend);
             safeDisconnect(smb2Backend);
             active = pythonBackend;
+            activeConnection = null;
             try {
                 fileBrowser.callAttr("clear_clipboard");
             } catch (Exception ignored) {

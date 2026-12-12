@@ -75,6 +75,14 @@
 | F-12 | 多文件处理需逐个复制 / 剪切 / 删除，剪贴板一次只存一项 | 长按进入多选模式（`FileListAdapter.selectionMode`）：点选切换、全选、批量复制 / 剪切 / 删除 / 重命名；`Smb2Backend` 与 `file_browser.py` 剪贴板升级为多条目（items 数组、同名去重、跨操作重建），粘贴逐项执行并汇总「完成 N 项，失败 M 项」 | **DONE** | `Smb2BackendTest` 新增 6 项、pytest 新增 6 项；真机：长按 → 选 2 个文件 → 复制 → 进入 sub1 → 粘贴成功 |
 | U-03 | 文件管理页按钮过大、单行挤不下、纵向空间浪费 | `fragment_browser.xml` 重排为两行紧凑按钮（后退/前进/上级/主页 + 刷新/新建/上传/粘贴/断开），样式从 `.Connection` 系列派生 `.Compact` 系列，新增多选操作栏（默认隐藏） | **DONE** | 真机核对两行布局与多选操作栏显隐 |
 
+## P6 — 本轮新增（v2.6 · 断线一键重连）
+
+| ID | 标题 | 位置 | 状态 | 验收依据 |
+|---|---|---|---|---|
+| F-13 | 浏览中连接失效（服务器重启、网络波动、空闲被杀）后只能回连接页手动重填表单重连，且回不到之前的目录 | `SmbRepository` 记录 `ActiveConnection` 参数快照（连接成功时写入、`setShare` 更新共享名、主动断开清除，仅存活在内存）+ `reconnect()`；新增 `ConnectionErrors` 保守识别断连类错误；`BrowserFragment` 浏览/刷新失败且属断连时弹「重新连接」对话框，重连成功后回到原目录（未指定共享则走共享选择流程），失败则回连接页 | **DONE** | `ConnectionErrorsTest` 7 项 + `ActiveConnectionTest` 6 项；Java 135 项 / Python 77 项全绿；真机验证待补 |
+
+**已知边界**：SMB1（pysmb）后端的断连错误与业务错误文案不可区分（均为「目录不存在或服务器返回错误」），重连对话框目前只覆盖 SMB2/3 场景；SMB1 断连仍走原报错行为。
+
 ---
 
 ## 已知构建告警（非缺陷，记录在案）
@@ -99,6 +107,7 @@
 - v2.2：4 / 4 完成（诊断结果可读化、密码解密失败修复、敏感文件不入库、启动解锁 + 设置页改账号）；门禁 `clean assembleDebug testDebugUnitTest assembleDebugAndroidTest` 一次通过，Java 76 项 / Python 66 项全绿
 - v2.4：6 / 6 完成（SMB2/3 后端、协议持久化、手动共享名、状态码中文化、SMB1 共享名校验、共享打开失败不跳转）；Java 115 项 / Python 67 项全绿；217 真机对接 SMB 2.1 测试服务器验证通过
 - v2.5：5 / 5 完成（空闲断连修复、原子导航、SMB1 错误传播、多选批量操作与多条目剪贴板、紧凑布局）；Java 122 项 / Python 77 项全绿；217 真机全流程验证通过：空闲 60s/90s 后次级目录与上级导航稳定，长按多选 → 批量复制 → 粘贴 → 批量删除（含确认对话框）全程正常，服务器残留已清理
+- v2.6：断线一键重连（ActiveConnection 快照 + ConnectionErrors 分类 + 重连对话框回原目录）；Java 135 项 / Python 77 项全绿；真机验证待补（断线模拟 → 重连 → 回原目录）
 - 仪器测试：`app/src/androidTest/` 3 项锁屏冒烟用例，已通过 `assembleDebugAndroidTest` 编译校验
 
 ## 残留事项
